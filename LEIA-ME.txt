@@ -1,0 +1,63 @@
+SERAFIM MÍDIA | SITE VERSÃO 5 (COM PLATAFORMA)
+==============================================
+
+PLATAFORMA (contas, compras, painéis): ver plataforma/PASSO-A-PASSO.txt
+Primeiro preenche js/config.js. Sem isso o site funciona como antes, sem contas.
+Nota: os cursos das páginas curso-*.html guardam o progresso só no telemóvel; os cursos criados
+no painel da agência (curso.html?c=...) guardam o progresso na conta do aluno.
+
+COMO ABRIR
+Abre o ficheiro index.html no navegador. As outras páginas ligam-se entre si.
+
+ONDE MUDAR AS COISAS
+- Número de WhatsApp: js/main.js (CONFIG.whatsapp) e, nas páginas HTML, procurar 258879373376
+- E-mail: procurar serafimtarcisioj@gmail.com nas páginas HTML
+- Cores (claro e escuro): css/style.css, no topo (variáveis --bg, --accent, etc.)
+- Logo e favicon: assets/logo.jpg, assets/favicon.ico e a pasta assets/icons
+
+LIGAÇÕES A SUBSTITUIR QUANDO TIVERES OS ENDEREÇOS REAIS
+- YouTube e Facebook estão como pesquisa. Troca pelo link directo do canal "Serafim Mídia 1.0"
+  e da tua página: procurar "youtube.com/results" e "facebook.com/search" nas páginas HTML.
+
+PÁGINAS DOS CURSOS (curso-edicao-video.html, curso-design-grafico.html, curso-criar-sites.html)
+Cada aula aparece com a etiqueta "Em breve". Quando publicares o vídeo no YouTube:
+1. Abre a página do curso e procura o nome da aula.
+2. Troca  <span class="lesson-status">Em breve</span>
+   por    <a class="lesson-status ready" href="LINK_DO_VIDEO" target="_blank" rel="noopener">Ver aula</a>
+   (cola o link do teu vídeo no lugar de LINK_DO_VIDEO).
+Para mudar nomes de módulos ou aulas, edita o texto directamente.
+Quando o curso estiver a sair, muda "Curso gratuito · Em breve" no topo da página.
+
+PROGRESSO DO ALUNO (barra + botão "Concluir")
+- Cada aula tem um código (data-lesson="m1-a1"). Quando activas uma aula (passo acima), o botão
+  "Concluir" aparece sozinho ao lado de "Ver aula".
+- A barra de progresso aparece na página do curso e nos cartões de Início e Cursos.
+- LIMITAÇÃO: o progresso fica guardado só no telemóvel/navegador do aluno. Se ele limpar os dados
+  ou mudar de telemóvel, perde-se. Guardar em conta própria exige a plataforma (fase 2).
+
+PACOTES E PREÇOS
+- A página pacotes.html explica os 4 pacotes (mensal, anual, vitalício e compra única).
+- Os valores são só da agência. Em cada página de curso pago, cola esta tabela e preenche
+  data-valor com o número (deixa vazio para mostrar "Preço a definir"):
+    <div class="price-table">
+      <div class="price-box"><span>Mensal</span><b data-valor="1500"></b></div>
+      <div class="price-box"><span>Anual</span><b data-valor=""></b></div>
+      <div class="price-box"><span>Vitalício</span><b data-valor=""></b></div>
+      <div class="price-box"><span>Única</span><b data-valor=""></b></div>
+    </div>
+- A moeda (MT) muda em js/main.js, em CONFIG.moeda.
+- Nesta versão o pagamento é combinado pelo WhatsApp e o acesso é dado pela equipa.
+
+FORMADORES
+- A página formadores.html tem o formulário de candidatura: abre o WhatsApp com os dados.
+- O painel do formador (compras em tempo real) e o cálculo automático dos 25% NÃO existem
+  nesta versão: precisam da plataforma com contas e pagamentos (fase 2).
+- Os textos sobre condições (25%, valores definidos pela agência) devem ser revistos por ti e,
+  de preferência, por um jurista antes de publicares.
+
+MODO CLARO / ESCURO
+Segue o modo do telemóvel. O botão no cabeçalho muda e guarda a escolha.
+
+PUBLICAR DE GRAÇA
+GitHub Pages, Netlify ou Cloudflare Pages aceitam esta pasta tal como está.
+O ficheiro 404.html é usado como página de erro.
