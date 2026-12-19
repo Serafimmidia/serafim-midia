@@ -33,7 +33,9 @@
   }
 
   function load() {
-    P.profile(function (error, profile) {
+    console.log("CONTA JS: iniciou o carregamento");
+    P.profile(function (error, profile) 
+              console.log("PERFIL:", error, profile);
       if (error || !profile) {
         fail(error);
         return;
