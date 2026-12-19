@@ -1,150 +1,453 @@
-/* A minha conta: cursos, inscrições gratuitas, compras, perfil */
+/* Minha conta — compatível com SERAFIM MÍDIA V10 */
 (function () {
   "use strict";
-  var P = window.Platform, U = P.ui, h = U.h, $ = U.$;
+
+  var P = window.Platform;
+  var U = P.ui;
+  var h = U.h;
+  var $ = U.$;
   var box = $("contaBox");
-  if (!box) { return; }
-  if (!P.configured()) { U.unavailable(box); return; }
-  if (!P.requireLogin()) { return; }
 
-  function fail(er) {
-  U.clear(box);
-  box.appendChild(U.notice("err", er.message));
+  if (!box) return;
+  if (!P.configured()) {
+    U.unavailable(box);
+    return;
+  }
+  if (!P.requireLogin()) return;
 
-  if (er && er.details) {
-    var info = U.h("pre", {
-      style: "white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"
+  function el(tag, cls, value) {
+    return h(tag, {
+      "class": cls || "",
+      text: value == null ? "" : String(value)
     });
-    info.textContent = er.details;
-    box.appendChild(info);
   }
 
-  if (er && er.status) {
-    box.appendChild(U.h("p", {
-      text: "Código HTTP: " + er.status
+  function fail(error) {
+    U.clear(box);
+    box.appendChild(U.notice(
+      "err",
+      error && error.message
+        ? error.message
+        : "Não foi possível carregar a conta."
+    ));
+  }
+
+  function load() {
+    P.profile(function (error, profile) {
+      if (error || !profile) {
+        fail(error);
+        return;
+      }
+
+      drawHeader(profile);
+
+      /* Admin e formador não devem consultar compras
+         nem progresso de todos os estudantes. */
+      if (profile.role !== "aluno") {
+        drawPrivilegedAccount(profile);
+        return;
+      }
+
+      loadStudentData(profile);
+    });
+  }
+
+  function drawHeader(profile) {
+    U.clear(box);
+
+    var head = el("div", "acc-head", "");
+    head.appendChild(h("h2", {
+      text: "Olá, " + (profile.nome || "bem-vindo").split(" ")[0]
+    }));
+    head.appendChild(el("p", "muted", P.email()));
+    box.appendChild(head);
+  }
+
+  function drawPrivilegedAccount(profile) {
+    if (profile.role === "admin") {
+      box.appendChild(h("a", {
+        "class": "button primary",
+        href: "admin.html",
+        text: "Painel da agência"
+      }));
+    }
+
+    if (profile.role === "formador") {
+      box.appendChild(h("a", {
+        "class": "button primary",
+        href: "painel-formador.html",
+        text: "Painel do formador"
+      }));
+    }
+
+    if (profile.role === "admin") {
+      box.appendChild(el("p", "muted",
+        "A gestão de cursos, estudantes e pagamentos é feita no painel da agência."));
+    } else {
+      box.appendChild(el("p", "muted",
+        "A gestão dos teus cursos e o acompanhamento dos estudantes estão no painel do formador."));
+    }
+
+    drawProfileForm(profile);
+    drawLogout();
+  }
+
+  function loadStudentData(profile) {
+    var userId = P.userId();
+
+    if (!userId) {
+      fail({ message: "Não foi possível identificar a tua sessão." });
+      return;
+    }
+
+    var userFilter = encodeURIComponent(userId);
+
+    P.select(
+      "courses",
+      "select=id,title,slug,course_type,status,trainer_id" +
+      "&status=eq.published&order=created_at.desc",
+      function (courseError, courses) {
+        if (courseError) {
+          fail(courseError);
+          return;
+        }
+
+        P.select(
+          "purchases",
+          "select=id,course_id,status,amount,payment_method," +
+          "payment_ref,created_at,expires_at,courses(title,slug)" +
+          "&student_id=eq." + userFilter +
+          "&order=created_at.desc",
+          function (purchaseError, purchases) {
+            if (purchaseError) {
+              fail(purchaseError);
+              return;
+            }
+
+            purchases = purchases || [];
+            courses = courses || [];
+
+            drawStudentCourses(profile, courses, purchases);
+          }
+        );
+      }
+    );
+  }
+
+  function drawStudentCourses(profile, courses, purchases) {
+    var now = new Date().getTime();
+    var purchased = {};
+    var i;
+
+    for (i = 0; i < purchases.length; i++) {
+      var p = purchases[i];
+
+      if (
+        p.status === "confirmado" &&
+        (!p.expires_at ||
+          new Date(p.expires_at).getTime() > now)
+      ) {
+        purchased[p.course_id] = true;
+      }
+    }
+
+    var available = [];
+
+    for (i = 0; i < courses.length; i++) {
+      var c = courses[i];
+
+      if (
+        c.course_type === "agency" ||
+        purchased[c.id]
+      ) {
+        available.push(c);
+      }
+    }
+
+    box.appendChild(el("h3", "", "Os meus cursos"));
+
+    if (!available.length) {
+      box.appendChild(el("p", "muted",
+        "Ainda não tens cursos disponíveis."));
+      box.appendChild(h("a", {
+        "class": "button ghost",
+        href: "cursos.html",
+        text: "Ver catálogo de cursos"
+      }));
+    }
+
+    if (!available.length) {
+      drawPurchases(purchases);
+      drawProfileForm(profile);
+      drawLogout();
+      return;
+    }
+
+    var ids = [];
+
+    for (i = 0; i < available.length; i++) {
+      ids.push(available[i].id);
+    }
+
+    var courseFilter = "in.(" + ids.join(",") + ")";
+
+    P.select(
+      "lessons",
+      "select=id,course_id,availability" +
+      "&course_id=" + courseFilter +
+      "&availability=eq.disponivel&limit=5000",
+      function (lessonError, lessons) {
+        if (lessonError) {
+          fail(lessonError);
+          return;
+        }
+
+        P.select(
+          "progress",
+          "select=course_id,lesson_id,done_at" +
+          "&student_id=eq." + encodeURIComponent(P.userId()) +
+          "&course_id=" + courseFilter +
+          "&limit=5000",
+          function (progressError, progress) {
+            if (progressError) {
+              fail(progressError);
+              return;
+            }
+
+            drawCourseCards(
+              available,
+              lessons || [],
+              progress || []
+            );
+
+            drawPurchases(purchases);
+            drawProfileForm(profile);
+            drawLogout();
+          }
+        );
+      }
+    );
+  }
+
+  function drawCourseCards(courses, lessons, progress) {
+    var grid = el("div", "row-list", "");
+    var i;
+    var j;
+
+    for (i = 0; i < courses.length; i++) {
+      var c = courses[i];
+      var total = 0;
+      var done = 0;
+
+      for (j = 0; j < lessons.length; j++) {
+        if (lessons[j].course_id === c.id) {
+          total++;
+        }
+      }
+
+      for (j = 0; j < progress.length; j++) {
+        if (
+          progress[j].course_id === c.id &&
+          progress[j].done_at
+        ) {
+          done++;
+        }
+      }
+
+      var pct = total
+        ? Math.min(100, Math.round(done * 100 / total))
+        : 0;
+
+      var card = el("a", "row-card", "");
+
+      card.setAttribute(
+        "href",
+        "curso.html?slug=" + encodeURIComponent(c.slug || "")
+      );
+
+      card.appendChild(h("strong", {
+        text: c.title || "Curso"
+      }));
+
+      card.appendChild(el(
+        "span",
+        "badge b-confirmado",
+        c.course_type === "agency" ? "Gratuito" : "Comprado"
+      ));
+
+      card.appendChild(el(
+        "span",
+        "muted",
+        done + " de " + total +
+        " aulas concluídas · " + pct + "%"
+      ));
+
+      var bar = h("span", { "class": "progress-bar" });
+      bar.appendChild(h("i", {
+        style: "width:" + pct + "%"
+      }));
+
+      card.appendChild(bar);
+      grid.appendChild(card);
+    }
+
+    box.appendChild(grid);
+  }
+
+  function drawPurchases(purchases) {
+    box.appendChild(el("h3", "", "As minhas compras"));
+
+    if (!purchases.length) {
+      box.appendChild(el("p", "muted",
+        "Ainda não tens compras."));
+      return;
+    }
+
+    var list = el("div", "row-list", "");
+    var i;
+
+    for (i = 0; i < purchases.length; i++) {
+      var p = purchases[i];
+      var course = p.courses || {};
+      var item = el("div", "row-card", "");
+
+      item.appendChild(el(
+        "strong",
+        "",
+        course.title || "Curso"
+      ));
+
+      item.appendChild(U.badge(p.status));
+
+      item.appendChild(el(
+        "span",
+        "muted",
+        U.money(p.amount) + " · " +
+        (p.payment_method || "").toUpperCase()
+      ));
+
+      if (p.payment_ref) {
+        item.appendChild(el(
+          "small",
+          "muted",
+          "Referência: " + p.payment_ref
+        ));
+      }
+
+      if (p.created_at) {
+        item.appendChild(el(
+          "small",
+          "muted",
+          "Data: " + U.date(p.created_at, true)
+        ));
+      }
+
+      if (p.expires_at) {
+        item.appendChild(el(
+          "small",
+          "muted",
+          "Acesso até: " + U.date(p.expires_at)
+        ));
+      } else if (p.status === "confirmado") {
+        item.appendChild(el(
+          "small",
+          "muted",
+          "Sem data de expiração."
+        ));
+      }
+
+      list.appendChild(item);
+    }
+
+    box.appendChild(list);
+  }
+
+  function drawProfileForm(profile) {
+    box.appendChild(el("h3", "", "Os meus dados"));
+
+    var nome = h("input", {
+      type: "text",
+      value: profile.nome || "",
+      maxlength: "100",
+      required: true
+    });
+
+    var telefone = h("input", {
+      type: "tel",
+      value: profile.telefone || "",
+      maxlength: "30"
+    });
+
+    var msg = el("p", "form-error", "");
+    msg.hidden = true;
+
+    var save = h("button", {
+      "class": "button primary",
+      type: "submit",
+      text: "Guardar dados"
+    });
+
+    var form = h("form", {
+      "class": "contact-form"
+    }, [
+      h("label", { "class": "field" }, [
+        h("span", { text: "Nome" }),
+        nome
+      ]),
+      h("label", { "class": "field" }, [
+        h("span", { text: "Telefone ou WhatsApp" }),
+        telefone
+      ]),
+      msg,
+      save
+    ]);
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      save.disabled = true;
+      msg.hidden = true;
+
+      P.rpc("update_my_profile", {
+        p_nome: nome.value,
+        p_telefone: telefone.value
+      }, function (error) {
+        save.disabled = false;
+        msg.hidden = false;
+
+        if (error) {
+          msg.className = "form-error";
+          msg.textContent = error.message;
+          return;
+        }
+
+        profile.nome = nome.value.trim();
+        profile.telefone = telefone.value.trim();
+
+        P.clearProfile();
+
+        msg.className = "form-error ok";
+        msg.textContent = "Os teus dados foram guardados.";
+      });
+    });
+
+    box.appendChild(form);
+  }
+
+  function drawLogout() {
+    box.appendChild(h("button", {
+      "class": "button ghost",
+      type: "button",
+      text: "Sair da conta",
+      on: {
+        click: function () {
+          P.signOut(function () {
+            location.href = "index.html";
+          });
+        }
+      }
     }));
   }
-  }
 
-  P.profile(function (er, pf) {
-    if (er) { if (er.status === 401) { P.signOut(function () { location.href = "entrar.html"; }); return; } fail(er); return; }
-    P.select("purchases", "select=id,course_id,plan,amount,status,payment_ref,created_at,expires_at,courses(title,slug)&order=created_at.desc", function (er2, buys) {
-      if (er2) { fail(er2); return; }
-      /* inscrições gratuitas (cursos da agência sem preço) */
-      P.select("enrollments", "select=course_id,created_at,courses(title,slug)&limit=500", function (erE, enrolls) {
-        if (erE) { enrolls = []; }
-        var ids = [], seen = {}, k;
-        for (k = 0; k < (buys || []).length; k++) {
-          if (buys[k].status === "confirmado" && !seen[buys[k].course_id]) { seen[buys[k].course_id] = 1; ids.push(buys[k].course_id); }
-        }
-        for (k = 0; k < enrolls.length; k++) {
-          if (!seen[enrolls[k].course_id]) { seen[enrolls[k].course_id] = 1; ids.push(enrolls[k].course_id); }
-        }
-        if (!ids.length) { draw(pf, buys || [], [], [], enrolls || []); return; }
-        var inl = "in.(" + ids.join(",") + ")";
-        P.select("progress", "select=course_id&course_id=" + inl + "&limit=5000", function (er3, prog) {
-          if (er3) { prog = []; }
-          P.select("lessons", "select=course_id&course_id=" + inl + "&limit=5000", function (er4, ls) {
-            draw(pf, buys || [], prog || [], ls || [], enrolls || []);
-          });
-        });
-      });
-    });
-  });
-
-  function draw(pf, buys, prog, ls, enrolls) {
-    U.clear(box);
-    var role = pf.role;
-    box.appendChild(h("div", { "class": "acc-head" }, [
-      h("h2", { text: "Olá, " + (pf.nome ? pf.nome.split(" ")[0] : "bem-vindo") }),
-      h("p", { "class": "muted", text: P.email() })
-    ]));
-    if (role === "formador" || role === "admin") {
-      var row = h("div", { "class": "btn-row" });
-      row.appendChild(h("a", { "class": "button primary", href: "painel-formador.html", text: "Painel do formador" }));
-      if (role === "admin") { row.appendChild(h("a", { "class": "button ghost", href: "admin.html", text: "Painel da agência" })); }
-      box.appendChild(row);
-    }
-
-    /* meus cursos (compras confirmadas + inscrições gratuitas) */
-    var now = new Date().getTime(), mine = {}, order = [], i;
-    for (i = 0; i < buys.length; i++) {
-      var b = buys[i];
-      if (b.status !== "confirmado") { continue; }
-      var ok = !b.expires_at || new Date(b.expires_at).getTime() > now;
-      if (!ok) { continue; }
-      if (!mine[b.course_id]) { mine[b.course_id] = { free: false, b: b }; order.push(b.course_id); }
-    }
-    for (i = 0; i < enrolls.length; i++) {
-      var e = enrolls[i];
-      if (!mine[e.course_id]) { mine[e.course_id] = { free: true, e: e }; order.push(e.course_id); }
-    }
-    box.appendChild(h("h3", { text: "Os meus cursos" }));
-    if (!order.length) {
-      box.appendChild(h("p", { "class": "muted", text: "Ainda não tens cursos activos." }));
-      box.appendChild(h("a", { "class": "button ghost", href: "cursos.html", text: "Ver cursos" }));
-    } else {
-      var grid = h("div", { "class": "row-list" });
-      for (i = 0; i < order.length; i++) {
-        var cid = order[i], m = mine[cid], isFree = m.free, c = isFree ? (m.e.courses || {}) : (m.b.courses || {});
-        var total = 0, done = 0, j;
-        for (j = 0; j < ls.length; j++) { if (ls[j].course_id === cid) { total++; } }
-        for (j = 0; j < prog.length; j++) { if (prog[j].course_id === cid) { done++; } }
-        var pct = total ? Math.round(done * 100 / total) : 0;
-        var foot = isFree ? "Inscrição gratuita"
-          : m.b.expires_at ? "Acesso até " + U.date(m.b.expires_at)
-          : "Acesso vitalício";
-        grid.appendChild(h("a", { "class": "row-card", href: "curso.html?c=" + encodeURIComponent(c.slug || "") }, [
-          h("strong", { text: c.title || "Curso" }),
-          isFree ? h("span", { "class": "badge b-confirmado", text: "Gratuito" }) : null,
-          h("span", { "class": "muted", text: done + " de " + total + " aulas · " + pct + "%" }),
-          h("span", { "class": "progress-bar" }, [h("i", { style: "width:" + pct + "%" })]),
-          h("small", { "class": "muted", text: foot })
-        ]));
-      }
-      box.appendChild(grid);
-    }
-
-    /* compras */
-    box.appendChild(h("h3", { text: "As minhas compras" }));
-    if (!buys.length) { box.appendChild(h("p", { "class": "muted", text: "Sem compras." })); }
-    else {
-      var list = h("div", { "class": "row-list" });
-      for (i = 0; i < buys.length; i++) {
-        var p = buys[i], cc = p.courses || {};
-        list.appendChild(h("div", { "class": "row-card" }, [
-          h("strong", { text: cc.title || "Curso" }),
-          h("span", {}, [U.badge(p.status)]),
-          h("span", { "class": "muted", text: (U.PLAN[p.plan] || p.plan) + " · " + U.money(p.amount) }),
-          h("small", { "class": "muted", text: U.date(p.created_at, true) + " · código " + p.payment_ref })
-        ]));
-      }
-      box.appendChild(list);
-    }
-
-    /* perfil */
-    box.appendChild(h("h3", { text: "Os meus dados" }));
-    var msg = h("p", { "class": "form-error", hidden: true });
-    var nome = h("input", { id: "pfNome", value: pf.nome || "", autocomplete: "name", maxlength: "100" });
-    var tel = h("input", { id: "pfTel", value: pf.telefone || "", type: "tel", autocomplete: "tel", maxlength: "30" });
-    var save = h("button", { "class": "button ghost", type: "submit", text: "Guardar" });
-    var form = h("form", { "class": "contact-form", novalidate: true }, [
-      h("label", { "class": "field" }, [h("span", { text: "Nome" }), nome]),
-      h("label", { "class": "field" }, [h("span", { text: "WhatsApp ou telefone" }), tel]),
-      msg, save
-    ]);
-    form.addEventListener("submit", function (e) {
-      e.preventDefault(); save.disabled = true;
-      P.rpc("update_my_profile", { p_nome: nome.value, p_telefone: tel.value }, function (er) {
-        save.disabled = false; msg.hidden = false;
-        if (er) { msg.className = "form-error"; msg.textContent = er.message; return; }
-        msg.className = "form-error ok"; msg.textContent = "Dados guardados."; P.clearProfile();
-      });
-    });
-    box.appendChild(form);
-
-    box.appendChild(h("button", { "class": "button ghost", type: "button", text: "Sair da conta", on: { click: function () {
-      P.signOut(function () { location.href = "index.html"; });
-    } } }));
-  }
+  load();
 })();
