@@ -1,93 +1,213 @@
-/* Painel do formador: compras em tempo quase real (verifica a cada 10 s) */
+/* Painel do formador — compatível com SERAFIM MÍDIA V10 */
 (function () {
   "use strict";
-  var P = window.Platform, U = P.ui, h = U.h, $ = U.$;
+
+  var P = window.Platform;
+  var U = P.ui;
+  var h = U.h;
+  var $ = U.$;
   var box = $("formadorBox");
-  if (!box) { return; }
-  if (!P.configured()) { U.unavailable(box); return; }
-  if (!P.requireLogin()) { return; }
 
-  P.profile(function (er, pf) {
-    if (er) { U.clear(box); box.appendChild(U.notice("err", er.message)); return; }
-    if (pf.role !== "formador" && pf.role !== "admin") {
-      U.clear(box);
-      box.appendChild(U.notice("info", "Esta área é para formadores aprovados. Se queres publicar um curso, faz a tua candidatura."));
-      box.appendChild(h("a", { "class": "button primary", href: "formadores.html#candidatura", text: "Candidatar-me como formador" }));
-      mostrarPedidos(); return;
-    }
-    start();
-  });
+  if (!box) return;
 
-  var cards, listBox, stamp, errBox;
+  if (!P.configured()) {
+    U.unavailable(box);
+    return;
+  }
 
-  function start() {
+  if (!P.requireLogin()) return;
+
+  function node(tag, cls, value) {
+    return h(tag, {
+      "class": cls || "",
+      text: value == null ? "" : String(value)
+    }, []);
+  }
+
+  function section(title) {
+    var el = node("section", "panel-card", "");
+    el.appendChild(node("h2", "section-title", title));
+    return el;
+  }
+
+  function message(target, value) {
+    target.appendChild(node("p", "notice", value));
+  }
+
+  function courseStatus(status) {
+    var labels = {
+      draft: "Em preparação",
+      published: "Publicado",
+      archived: "Arquivado"
+    };
+    return labels[status] || status || "Estado não definido";
+  }
+
+  function requestStatus(status) {
+    var labels = {
+      pendente: "Em análise",
+      aprovado: "Aprovado",
+      recusado: "Não aprovado",
+      em_analise: "Em análise"
+    };
+    return labels[status] || status || "Em análise";
+  }
+
+  function showError(target, error) {
+    message(target, "Não foi possível carregar os dados. " +
+      (error && error.message ? error.message : ""));
+  }
+
+  function load(profile) {
     U.clear(box);
-    errBox = h("div", {});
-    cards = h("div", { "class": "stat-grid" });
-    stamp = h("small", { "class": "live", text: "A carregar…" });
-    listBox = h("div", { "class": "row-list" });
-    box.appendChild(errBox);
-    box.appendChild(cards);
-    box.appendChild(h("div", { "class": "live-head" }, [h("h3", { text: "Compras dos teus cursos" }), h("span", { "class": "live-dot" }), stamp]));
-    box.appendChild(listBox);
-    box.appendChild(h("h3", { text: "Os teus cursos" }));
-    var cl = h("div", { "class": "row-list", id: "meusCursos" }); box.appendChild(cl);
-    box.appendChild(h("p", { "class": "muted", text: "Os valores dos pacotes são definidos pela Serafim Mídia. A Serafim Mídia fica com a sua percentagem de cada compra; o resto é teu. Só vês o primeiro nome dos alunos." }));
-    refresh(); setInterval(function () { if (!document.hidden) { refresh(); } }, 10000);
-    P.select("courses", "trainer_id=eq." + encodeURIComponent(P.userId()) + "&select=title,slug,status,kind&order=created_at.desc", function (e, rows) {
-      if (e || !rows || !rows.length) { cl.appendChild(h("p", { "class": "muted", text: "Ainda não tens cursos publicados. A equipa publica-os depois de aprovar a tua candidatura." })); return; }
-      rows.forEach(function (c) {
-        cl.appendChild(h("a", { "class": "row-card", href: "curso.html?c=" + encodeURIComponent(c.slug) }, [
-          h("strong", { text: c.title }), h("span", { "class": "muted", text: (c.kind === "intensivo" ? "Intensivo" : "Regular") + " · " + c.status })]));
-      });
-    });
-    mostrarPedidos();
+
+    var header = node("div", "panel-header", "");
+    header.appendChild(node("h1", "", "Painel do formador"));
+    header.appendChild(node("p", "", "Acompanha os teus cursos e o número de estudantes."));
+    
+    var refresh = h("button", {
+      type: "button",
+      "class": "btn btn-secondary",
+      text: "Actualizar",
+      on: function () {
+        load(profile);
+      }
+    }, []);
+
+    header.appendChild(refresh);
+    box.appendChild(header);
+
+    if (profile.role !== "formador" && profile.role !== "admin") {
+      showRequests();
+      return;
+    }
+
+    showCourses(profile);
+    showRequests();
   }
 
-  function stat(label, value, hl) {
-    return h("div", { "class": "stat" + (hl ? " hl" : "") }, [h("small", { text: label }), h("strong", { text: value })]);
-  }
+  function showCourses(profile) {
+    var area = section("Os meus cursos");
+    message(area, "A carregar cursos e estudantes...");
+    box.appendChild(area);
 
-  function refresh() {
-    P.rpc("trainer_summary", {}, function (er, rows) {
-      if (er) { errBox.innerHTML = ""; errBox.appendChild(U.notice("err", er.message)); return; }
-      U.clear(errBox);
-      var s = (rows && rows[0]) || { confirmed_count: 0, pending_count: 0, earned: 0, paid: 0, balance: 0 };
-      U.clear(cards);
-      cards.appendChild(stat("Compras confirmadas", String(s.confirmed_count)));
-      cards.appendChild(stat("Em verificação", String(s.pending_count)));
-      cards.appendChild(stat("Total ganho", U.money(s.earned)));
-      cards.appendChild(stat("Já recebido", U.money(s.paid)));
-      cards.appendChild(stat("Saldo a receber", U.money(s.balance), true));
-    });
-    P.rpc("trainer_purchases", {}, function (er, rows) {
-      if (er) { return; }
-      U.clear(listBox);
-      stamp.textContent = "Actualizado às " + U.clock();
-      if (!rows || !rows.length) { listBox.appendChild(h("p", { "class": "muted", text: "Ainda não há compras." })); return; }
-      rows.forEach(function (r) {
-        listBox.appendChild(h("div", { "class": "row-card" }, [
-          h("strong", { text: (r.student_name || "Aluno") + " · " + r.course_title }),
-          h("span", {}, [U.badge(r.status)]),
-          h("span", { "class": "muted", text: (U.PLAN[r.plan] || r.plan) + " · " + U.money(r.amount) + " · tua parte " + U.money(r.trainer_share) }),
-          h("small", { "class": "muted", text: U.date(r.created_at, true) })
-        ]));
+    var query = "select=id,title,slug,status,course_type" +
+      "&course_type=eq.trainer&order=created_at.desc";
+
+    if (profile.role !== "admin") {
+      query += "&trainer_id=eq." + encodeURIComponent(profile.id);
+    }
+
+    P.select("courses", query, function (courseError, courses) {
+      if (courseError) {
+        U.clear(area);
+        area.appendChild(node("h2", "section-title", "Os meus cursos"));
+        showError(area, courseError);
+        return;
+      }
+
+      P.rpc("trainer_course_student_counts", {}, function (countError, counts) {
+        U.clear(area);
+        area.appendChild(node("h2", "section-title", "Os meus cursos"));
+
+        if (countError) {
+          showError(area, countError);
+          return;
+        }
+
+        courses = Array.isArray(courses) ? courses : [];
+        counts = Array.isArray(counts) ? counts : [];
+
+        if (!courses.length) {
+          message(area, "Ainda não tens cursos associados à tua conta.");
+          return;
+        }
+
+        var countMap = {};
+        counts.forEach(function (item) {
+          countMap[item.course_id] = Number(item.student_count) || 0;
+        });
+
+        courses.forEach(function (course) {
+          var card = node("article", "course-card", "");
+          var title = node("h3", "", course.title || "Curso sem título");
+          var status = node("p", "course-status",
+            "Estado: " + courseStatus(course.status));
+          var students = node("p", "course-students",
+            "Estudantes com compra confirmada: " +
+            (countMap[course.id] || 0));
+
+          card.appendChild(title);
+          card.appendChild(status);
+          card.appendChild(students);
+
+          if (course.slug) {
+            var link = h("a", {
+              href: "curso.html?slug=" + encodeURIComponent(course.slug),
+              "class": "btn btn-secondary",
+              text: "Ver curso"
+            }, []);
+            card.appendChild(link);
+          }
+
+          area.appendChild(card);
+        });
       });
     });
   }
 
-  function mostrarPedidos() {
-    P.select("course_requests", "select=title,status,admin_note,created_at&order=created_at.desc&limit=20", function (e, rows) {
-      if (e || !rows || !rows.length) { return; }
-      var names = { novo: "Recebido", em_analise: "Em análise", aprovado: "Aprovado", recusado: "Recusado" };
-      box.appendChild(h("h3", { text: "As tuas candidaturas" }));
-      var l = h("div", { "class": "row-list" });
-      rows.forEach(function (r) {
-        l.appendChild(h("div", { "class": "row-card" }, [h("strong", { text: r.title }),
-          h("span", { "class": "badge b-" + (r.status === "aprovado" ? "confirmado" : r.status === "recusado" ? "recusado" : "pendente"), text: names[r.status] || r.status }),
-          r.admin_note ? h("small", { "class": "muted", text: r.admin_note }) : null]));
+  function showRequests() {
+    var area = section("As minhas candidaturas");
+    message(area, "A carregar candidaturas...");
+    box.appendChild(area);
+
+    var query = "select=title,status,admin_note,created_at" +
+      "&order=created_at.desc&limit=20";
+
+    P.select("course_requests", query, function (error, requests) {
+      U.clear(area);
+      area.appendChild(node("h2", "section-title", "As minhas candidaturas"));
+
+      if (error) {
+        showError(area, error);
+        return;
+      }
+
+      requests = Array.isArray(requests) ? requests : [];
+
+      if (!requests.length) {
+        message(area, "Ainda não existem candidaturas submetidas.");
+        return;
+      }
+
+      requests.forEach(function (request) {
+        var card = node("article", "request-card", "");
+        card.appendChild(node("h3", "", request.title || "Candidatura"));
+        card.appendChild(node("p", "request-status",
+          "Estado: " + requestStatus(request.status)));
+
+        if (request.created_at) {
+          card.appendChild(node("p", "request-date",
+            "Data: " + U.date(request.created_at, true)));
+        }
+
+        if (request.admin_note) {
+          card.appendChild(node("p", "request-note",
+            "Nota da administração: " + request.admin_note));
+        }
+
+        area.appendChild(card);
       });
-      box.appendChild(l);
     });
   }
+
+  P.profile(function (error, profile) {
+    if (error || !profile) {
+      U.clear(box);
+      message(box, "Não foi possível confirmar o teu perfil. Tenta iniciar sessão novamente.");
+      return;
+    }
+
+    load(profile);
+  });
 })();
