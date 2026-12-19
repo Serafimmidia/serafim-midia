@@ -7,7 +7,24 @@
   if (!P.configured()) { U.unavailable(box); return; }
   if (!P.requireLogin()) { return; }
 
-  function fail(er) { U.clear(box); box.appendChild(U.notice("err", er.message)); }
+  function fail(er) {
+  U.clear(box);
+  box.appendChild(U.notice("err", er.message));
+
+  if (er && er.details) {
+    var info = U.h("pre", {
+      style: "white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"
+    });
+    info.textContent = er.details;
+    box.appendChild(info);
+  }
+
+  if (er && er.status) {
+    box.appendChild(U.h("p", {
+      text: "Código HTTP: " + er.status
+    }));
+  }
+  }
 
   P.profile(function (er, pf) {
     if (er) { if (er.status === 401) { P.signOut(function () { location.href = "entrar.html"; }); return; } fail(er); return; }
