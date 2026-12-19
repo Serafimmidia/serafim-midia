@@ -67,7 +67,11 @@
         if (txt) { try { d = JSON.parse(txt); } catch (e) { d = null; } }
         end(null, d);
       } else {
-        end({ status: r.status, message: friendly(r.status, txt) }, null);
+        end({
+  status: r.status,
+  message: friendly(r.status, txt),
+  details: txt
+}, null);
       }
     };
     r.onerror = function () { end({ status: 0, message: friendly(0, "") }, null); };
