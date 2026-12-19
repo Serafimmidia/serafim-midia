@@ -1,4 +1,4 @@
-/* Página dinâmica de um curso: pacotes, compra, aulas e progresso */
+/* Página dinâmica de um curso: pacotes, compra, inscrição gratuita, aulas e progresso */
 (function () {
   "use strict";
   var P = window.Platform, U = P.ui, h = U.h, $ = U.$;
@@ -10,7 +10,9 @@
   if (!slug) { U.clear(box); box.appendChild(U.notice("err", "Curso não indicado.")); return; }
   function fail(er) { U.clear(box); box.appendChild(U.notice("err", er.message)); }
 
-  var course, lessons = [], videos = {}, done = {}, mybuys = [], access = false, logged = !!P.session();
+  var course, lessons = [], videos = {}, done = {}, mybuys = [], access = false, enrolled = false, logged = !!P.session();
+
+  function isFree() { return plans().length === 0; }
 
   function load() {
     P.select("courses", "slug=eq." + slug + "&select=*", function (er, rows) {
@@ -21,20 +23,23 @@
       P.select("lessons", "course_id=eq." + course.id + "&select=id,position,module,title&order=position.asc&limit=1000", function (er2, ls) {
         if (er2) { fail(er2); return; }
         lessons = ls || [];
-        if (!logged) { access = false; draw(); return; }
+        if (!logged) { access = false; enrolled = false; draw(); return; }
         P.rpc("has_access", { p_course: course.id }, function (er3, ok) {
           if (er3) { if (er3.status === 401) { P.signOut(function () { location.reload(); }); return; } fail(er3); return; }
           access = ok === true;
-          P.select("purchases", "course_id=eq." + course.id + "&select=id,plan,amount,status,created_at,expires_at&order=created_at.desc", function (er4, bs) {
-            mybuys = bs || [];
-            if (!access) { draw(); return; }
-            P.select("lesson_videos", "select=lesson_id,url&limit=1000", function (er5, vs) {
-              videos = {}; var i;
-              for (i = 0; vs && i < vs.length; i++) { videos[vs[i].lesson_id] = vs[i].url; }
-              P.select("progress", "course_id=eq." + course.id + "&select=lesson_id&limit=1000", function (er6, pr) {
-                done = {};
-                for (i = 0; pr && i < pr.length; i++) { done[pr[i].lesson_id] = true; }
-                draw();
+          P.select("enrollments", "course_id=eq." + course.id + "&select=course_id&limit=1", function (erE, en) {
+            enrolled = !!(en && en.length);
+            P.select("purchases", "course_id=eq." + course.id + "&select=id,plan,amount,status,created_at,expires_at&order=created_at.desc", function (er4, bs) {
+              mybuys = bs || [];
+              if (!access) { draw(); return; }
+              P.select("lesson_videos", "select=lesson_id,url&limit=1000", function (er5, vs) {
+                videos = {}; var i;
+                for (i = 0; vs && i < vs.length; i++) { videos[vs[i].lesson_id] = vs[i].url; }
+                P.select("progress", "course_id=eq." + course.id + "&select=lesson_id&limit=1000", function (er6, pr) {
+                  done = {};
+                  for (i = 0; pr && i < pr.length; i++) { done[pr[i].lesson_id] = true; }
+                  draw();
+                });
               });
             });
           });
@@ -82,10 +87,14 @@
           if (!exp || new Date(mybuys[i].expires_at) > new Date(exp)) { exp = mybuys[i].expires_at; }
         }
       }
+      var accLabel = exp ? "Acesso até " + U.date(exp)
+        : mybuys.length ? "Acesso vitalício"
+        : enrolled ? "Inscrição gratuita — aproveita!"
+        : "Tens acesso como formador ou agência.";
       box.appendChild(h("div", { "class": "progress-box" }, [
         h("div", { "class": "progress-top" }, [h("b", { text: "O teu progresso" }), h("span", { "class": "progress-text", text: nd + " de " + total + " aulas · " + pct + "%" })]),
         h("span", { "class": "progress-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, [h("i", { style: "width:" + pct + "%" })]),
-        h("small", { "class": "muted", text: exp ? "Acesso até " + U.date(exp) : (mybuys.length ? "Acesso vitalício" : "Tens acesso como formador ou agência.") })
+        h("small", { "class": "muted", text: accLabel })
       ]));
     }
 
@@ -96,7 +105,11 @@
     if (pend) {
       box.appendChild(U.notice("info", "O teu pagamento de " + U.money(pend.amount) + " (" + (U.PLAN[pend.plan] || pend.plan) + ") está em verificação. A equipa confirma assim que receber o valor; normalmente é rápido. Esta página actualiza quando fores aprovado."));
       watch();
-    } else if (showBuy) { box.appendChild(buyPanel()); }
+    } else if (isFree() && !access) {
+      box.appendChild(enrollPanel());
+    } else if (showBuy) {
+      box.appendChild(buyPanel());
+    }
   }
 
   function isOwner() { return access && !mybuys.length; }
@@ -105,6 +118,31 @@
       if (mybuys[i].status === "confirmado" && !mybuys[i].expires_at) { return true; }
     }
     return false;
+  }
+
+  /* Painel de inscrição gratuita (curso da agência, sem preços) */
+  function enrollPanel() {
+    var sec = h("section", { "class": "buy-box" });
+    sec.appendChild(h("h3", { text: "Curso gratuito" }));
+    sec.appendChild(h("p", { "class": "muted", text: "Este curso é oferecido pela Serafim Mídia, sem custo. Inscreve-te e começa já: o acesso é imediato." }));
+    if (!logged) {
+      sec.appendChild(h("a", { "class": "button primary", href: "entrar.html?next=" + encodeURIComponent("curso.html?c=" + slug), text: "Entrar para te inscreveres" }));
+      return sec;
+    }
+    var err = h("p", { "class": "form-error", hidden: true, role: "alert" });
+    var go = h("button", { "class": "button primary", type: "button", text: "Inscrever-me gratuitamente" });
+    go.addEventListener("click", function () {
+      err.hidden = true; go.disabled = true;
+      P.rpc("enroll_free", { p_course: course.id }, function (er) {
+        go.disabled = false;
+        if (er) { err.textContent = er.message; err.hidden = false; return; }
+        enrolled = true;
+        load();
+      });
+    });
+    sec.appendChild(err);
+    sec.appendChild(go);
+    return sec;
   }
 
   function lessonList() {
@@ -151,7 +189,7 @@
     var opts = plans();
     var sec = h("section", { "class": "buy-box" });
     sec.appendChild(h("h3", { text: access ? "Renovar acesso" : "Escolhe o teu pacote" }));
-    if (!opts.length) { sec.appendChild(h("p", { "class": "muted", text: "O preço deste curso ainda não foi definido. Volta mais tarde." })); return sec; }
+    if (!opts.length) { sec.appendChild(h("p", { "class": "muted", text: "Este curso é gratuito: usa o botão de inscrição acima." })); return sec; }
     if (!logged) {
       for (var j = 0; j < opts.length; j++) {
         sec.appendChild(h("div", { "class": "pkg" }, [h("strong", { text: U.PLAN[opts[j][0]] }), h("span", { text: U.money(opts[j][1]) }), h("small", { "class": "muted", text: opts[j][2] })]));
