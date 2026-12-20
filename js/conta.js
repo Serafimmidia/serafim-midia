@@ -76,6 +76,25 @@
       "class": "muted",
       text: "Os teus dados, cursos, compras e progresso."
     }));
+    /* Terminar sessão */
+var logoutBtn = h("button", {
+  "class": "button ghost small",
+  type: "button",
+  text: "Terminar sessão"
+});
+
+logoutBtn.addEventListener("click", function () {
+  if (!confirm("Queres realmente terminar a sessão?")) return;
+
+  logoutBtn.disabled = true;
+  logoutBtn.textContent = "A terminar sessão...";
+
+  P.signOut(function () {
+    location.href = "entrar.html";
+  });
+});
+
+box.appendChild(logoutBtn);
     
 /* Acesso exclusivo à administração */
  if (String(profile.role || "").trim().toLowerCase() === "admin") {
