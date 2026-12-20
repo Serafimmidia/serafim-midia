@@ -78,7 +78,7 @@
     }));
     
 /* Acesso exclusivo à administração */
-if (profile.role === "admin") {
+ if (String(profile.role || "").trim().toLowerCase() === "admin") {
   var adminBox = h("div", {
     "class": "row-card"
   });
