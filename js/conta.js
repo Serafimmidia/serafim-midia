@@ -76,6 +76,31 @@
       "class": "muted",
       text: "Os teus dados, cursos, compras e progresso."
     }));
+    
+/* Acesso exclusivo à administração */
+if (profile.role === "admin") {
+  var adminBox = h("div", {
+    "class": "row-card"
+  });
+
+  adminBox.appendChild(h("strong", {
+    text: "Painel de Administração"
+  }));
+
+  adminBox.appendChild(h("p", {
+    "class": "muted",
+    text: "Gerir cursos, aulas, formadores e pagamentos."
+  }));
+
+  adminBox.appendChild(h("a", {
+    "class": "button primary",
+    href: "admin.html",
+    text: "Abrir painel administrativo"
+  }));
+
+  box.appendChild(adminBox);
+}
+
 
     /* Dados pessoais */
     section("Os meus dados");
