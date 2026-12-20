@@ -94,13 +94,9 @@ logoutBtn.addEventListener("click", function () {
   });
 });
 
-box.appendChild(h("p", {
-  text: "TESTE: botão de sessão carregado."
-}));
 
-box.appendChild(logoutBtn);box.appendChild(h("p", {
-  text: "TESTE: botão de sessão carregado."
-}));
+
+box.appendChild(logoutBtn);
 
 box.appendChild(logoutBtn);
     
