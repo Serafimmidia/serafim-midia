@@ -124,6 +124,67 @@
       save(fromAuth(d)); cb(null, true);
     });
   };
+
+  /* ---------- recuperação da palavra-passe ---------- */
+  P.recoverPassword = function (email, redirectTo, cb) {
+    var path = "/auth/v1/recover?redirect_to=" +
+      encodeURIComponent(redirectTo);
+
+    xhr("POST", path, { email: email }, null, function (err) {
+      if (err) {
+        cb(err);
+        return;
+      }
+      cb(null);
+    });
+  };
+
+  P.updatePassword = function (password, cb) {
+    var hash = location.hash.replace(/^#/, "");
+    var params = {};
+
+    hash.split("&").forEach(function (part) {
+      var i = part.indexOf("=");
+      if (i < 0) return;
+
+      var key = part.slice(0, i);
+      var value = part.slice(i + 1);
+
+      try {
+        params[key] = decodeURIComponent(value.replace(/\+/g, " "));
+      } catch (e) {
+        params[key] = value;
+      }
+    });
+
+    if (params.error) {
+      cb({
+        message: params.error_description ||
+          "O link de recuperação é inválido ou expirou."
+      });
+      return;
+    }
+
+    if (!params.access_token || params.type !== "recovery") {
+      cb({
+        message: "Link de recuperação inválido ou expirado. Solicita outro e-mail."
+      });
+      return;
+    }
+
+    xhr("PUT", "/auth/v1/user", {
+      password: password
+    }, params.access_token, function (err) {
+      if (err) {
+        cb(err);
+        return;
+      }
+
+      cb(null);
+    });
+  };
+
+  
   P.signOut = function (cb) {
     var tok = sess && sess.access_token;
     save(null); profileCache = null;
