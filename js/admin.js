@@ -74,12 +74,14 @@
   }
 
   var currentView = "resumo";
-  var courses = [];
-  var profiles = [];
-  var purchases = [];
-  var requests = [];
-  var payouts = [];
+var courses = [];
+var profiles = [];
+var purchases = [];
+var requests = [];
+var payouts = [];
+var panel = null;
 
+  
   P.profile(function (er, profile) {
     if (er) {
       U.clear(box);
