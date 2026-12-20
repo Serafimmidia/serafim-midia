@@ -1,102 +1,345 @@
-/* Catálogo de cursos — SERAFIM MÍDIA V10 */
+/* Conta do estudante — SERAFIM MÍDIA V10 */
 (function () {
   "use strict";
 
   var P = window.Platform;
   var U = P.ui;
   var h = U.h;
-  var box = U.$("catalogoBox");
+  var $ = U.$;
+  var box = $("contaBox");
 
   if (!box) return;
 
   if (!P.configured()) {
-    var section = U.$("catalogoSection");
-    if (section) section.style.display = "none";
+    U.unavailable(box);
     return;
   }
 
-  P.select(
-    "courses",
-    "select=id,slug,title,description,course_type,trainer_name,price,validity_days" +
-    "&status=eq.published&order=created_at.desc&limit=60",
-    function (error, rows) {
-      U.clear(box);
+  if (!P.requireLogin()) return;
 
-      if (error) {
-        box.appendChild(U.notice("err", error.message));
-        return;
-      }
+  function message(type, text) {
+    box.appendChild(U.notice(type, text));
+  }
 
-      rows = rows || [];
+  function section(title) {
+    box.appendChild(h("h3", { text: title }));
+  }
 
-      if (!rows.length) {
-        box.appendChild(h("p", {
-          "class": "muted",
-          text: "Ainda não há cursos publicados. Volta em breve."
-        }));
-        return;
-      }
-
-      var grid = h("div", {
-        "class": "row-list"
-      });
-
-      rows.forEach(function (course) {
-        var agency = course.course_type === "agency";
-        var price = Number(course.price || 0);
-
-        var card = h("a", {
-          "class": "row-card",
-          href: "curso.html?c=" +
-            encodeURIComponent(course.slug || "")
-        });
-
-        card.appendChild(h("strong", {
-          text: course.title || "Curso sem título"
-        }));
-
-        card.appendChild(h("span", {
-          "class": "badge " + (agency ? "b-confirmado" : ""),
-          text: agency ? "Gratuito" : "Curso pago"
-        }));
-
-        card.appendChild(h("span", {
-          "class": "muted",
-          text: agency
-            ? "SERAFIM MÍDIA"
-            : (course.trainer_name || "Formador")
-        }));
-
-        if (course.description) {
-          card.appendChild(h("span", {
-            "class": "muted",
-            text: course.description
-          }));
-        }
-
-        card.appendChild(h("span", {
-          text: agency
-            ? "Inscreve-te gratuitamente e começa a aprender."
-            : "Preço: " + U.money(price)
-        }));
-
-        if (!agency && course.validity_days) {
-          card.appendChild(h("small", {
-            "class": "muted",
-            text: "Validade do acesso: " +
-              course.validity_days + " dias"
-          }));
-        } else if (!agency) {
-          card.appendChild(h("small", {
-            "class": "muted",
-            text: "Acesso sem data de expiração."
-          }));
-        }
-
-        grid.appendChild(card);
-      });
-
-      box.appendChild(grid);
+  function card(title, description, link) {
+    var c = h("div", { "class": "row-card" });
+    c.appendChild(h("strong", { text: title }));
+    if (description) {
+      c.appendChild(h("span", {
+        "class": "muted",
+        text: description
+      }));
     }
-  );
+    if (link) {
+      c.appendChild(h("a", {
+        "class": "button small",
+        href: link,
+        text: "Abrir curso"
+      }));
+    }
+    return c;
+  }
+
+  function fail(er) {
+    U.clear(box);
+    message("err", er && er.message
+      ? er.message
+      : "Não foi possível carregar a tua conta.");
+  }
+
+  P.profile(function (er, profile) {
+    if (er) {
+      fail(er);
+      return;
+    }
+
+    if (!profile) {
+      fail({ message: "Não foi possível encontrar o teu perfil." });
+      return;
+    }
+
+    loadAccount(profile);
+  });
+
+  function loadAccount(profile) {
+    U.clear(box);
+
+    box.appendChild(h("h2", {
+      text: "A minha conta"
+    }));
+
+    box.appendChild(h("p", {
+      "class": "muted",
+      text: "Os teus dados, cursos, compras e progresso."
+    }));
+
+    /* Dados pessoais */
+    section("Os meus dados");
+
+    var nome = h("input", {
+      value: profile.nome || "",
+      maxlength: "100",
+      placeholder: "O teu nome"
+    });
+
+    var telefone = h("input", {
+      value: profile.telefone || "",
+      maxlength: "30",
+      placeholder: "Número de telefone"
+    });
+
+    var profileMsg = h("p", {
+      "class": "form-error",
+      hidden: true
+    });
+
+    var save = h("button", {
+      "class": "button primary",
+      type: "button",
+      text: "Guardar dados"
+    });
+
+    save.addEventListener("click", function () {
+      profileMsg.hidden = true;
+
+      if (nome.value.trim().length < 2) {
+        profileMsg.textContent = "Indica o teu nome.";
+        profileMsg.hidden = false;
+        return;
+      }
+
+      save.disabled = true;
+
+      P.rpc("update_my_profile", {
+        p_nome: nome.value,
+        p_telefone: telefone.value
+      }, function (e) {
+        save.disabled = false;
+        profileMsg.hidden = false;
+
+        if (e) {
+          profileMsg.className = "form-error";
+          profileMsg.textContent = e.message;
+          return;
+        }
+
+        profileMsg.className = "form-error ok";
+        profileMsg.textContent = "Dados actualizados com sucesso.";
+        profile.nome = nome.value.trim();
+        profile.telefone = telefone.value.trim();
+      });
+    });
+
+    box.appendChild(h("div", {
+      "class": "contact-form"
+    }, [
+      field("Nome", nome),
+      field("Telefone", telefone),
+      profileMsg,
+      save
+    ]));
+
+    /* Área de cursos */
+    section("Os meus cursos");
+
+    var coursesBox = h("div", {
+      "class": "row-list"
+    });
+
+    box.appendChild(coursesBox);
+
+    /* Compras */
+    section("As minhas compras");
+
+    var purchasesBox = h("div", {
+      "class": "row-list"
+    });
+
+    box.appendChild(purchasesBox);
+
+    var userId = P.userId();
+
+    if (!userId) {
+      fail({ message: "A sessão expirou. Entra novamente." });
+      return;
+    }
+
+    var freeCourses = null;
+    var purchases = null;
+    var progress = null;
+    var errors = [];
+
+    function finish() {
+      if (freeCourses === null ||
+          purchases === null ||
+          progress === null) return;
+
+      if (errors.length) {
+        U.clear(coursesBox);
+        U.clear(purchasesBox);
+        errors.forEach(function (e) {
+          message("err", e);
+        });
+        return;
+      }
+
+      renderCourses();
+      renderPurchases();
+    }
+
+    function field(label, input) {
+      return h("label", {
+        "class": "field"
+      }, [
+        h("span", { text: label }),
+        input
+      ]);
+    }
+
+    P.select(
+      "courses",
+      "select=id,slug,title,description,course_type,trainer_name" +
+      "&status=eq.published&course_type=eq.agency" +
+      "&order=created_at.desc&limit=200",
+      function (e, rows) {
+        if (e) errors.push(e.message);
+        freeCourses = rows || [];
+        finish();
+      }
+    );
+
+    P.select(
+      "purchases",
+      "select=id,course_id,amount,status,payment_method," +
+      "payment_ref,created_at,expires_at," +
+      "courses(title,slug,course_type)" +
+      "&student_id=eq." + encodeURIComponent(userId) +
+      "&order=created_at.desc&limit=200",
+      function (e, rows) {
+        if (e) errors.push(e.message);
+        purchases = rows || [];
+        finish();
+      }
+    );
+
+    P.select(
+      "progress",
+      "select=course_id,lesson_id,done_at" +
+      "&student_id=eq." + encodeURIComponent(userId) +
+      "&limit=2000",
+      function (e, rows) {
+        if (e) errors.push(e.message);
+        progress = rows || [];
+        finish();
+      }
+    );
+
+    function renderCourses() {
+      U.clear(coursesBox);
+
+      var accessible = [];
+      var seen = {};
+
+      freeCourses.forEach(function (c) {
+        if (!seen[c.id]) {
+          accessible.push({
+            course: c,
+            status: "Gratuito"
+          });
+          seen[c.id] = true;
+        }
+      });
+
+      purchases.forEach(function (p) {
+        if (p.status !== "confirmado" || !p.courses) return;
+
+        if (p.expires_at &&
+            new Date(p.expires_at).getTime() <= Date.now()) return;
+
+        if (!seen[p.course_id]) {
+          accessible.push({
+            course: {
+              id: p.course_id,
+              title: p.courses.title,
+              slug: p.courses.slug
+            },
+            status: "Compra confirmada"
+          });
+          seen[p.course_id] = true;
+        }
+      });
+
+      if (!accessible.length) {
+        coursesBox.appendChild(h("p", {
+          "class": "muted",
+          text: "Ainda não tens cursos disponíveis na tua conta."
+        }));
+      }
+
+      accessible.forEach(function (item) {
+        var c = item.course;
+        var count = progress.filter(function (p) {
+          return p.course_id === c.id;
+        }).length;
+
+        var description = item.status +
+          " · Aulas concluídas: " + count;
+
+        coursesBox.appendChild(card(
+          c.title || "Curso",
+          description,
+          "curso.html?c=" + encodeURIComponent(c.slug || "")
+        ));
+      });
+    }
+
+    function renderPurchases() {
+      U.clear(purchasesBox);
+
+      if (!purchases.length) {
+        purchasesBox.appendChild(h("p", {
+          "class": "muted",
+          text: "Ainda não efectuaste compras."
+        }));
+        return;
+      }
+
+      purchases.forEach(function (p) {
+        var title = p.courses && p.courses.title
+          ? p.courses.title
+          : "Curso";
+
+        var status = {
+          pendente: "A aguardar confirmação",
+          confirmado: "Pagamento confirmado",
+          recusado: "Pagamento recusado",
+          reembolsado: "Compra anulada"
+        }[p.status] || p.status;
+
+        var details = status +
+          " · " + U.money(p.amount) +
+          " · " + (p.payment_method || "") +
+          " · Referência: " + (p.payment_ref || "");
+
+        if (p.expires_at) {
+          details += " · Expira: " + U.date(p.expires_at);
+        } else if (p.status === "confirmado") {
+          details += " · Sem data de expiração";
+        }
+
+        purchasesBox.appendChild(card(
+          title,
+          details,
+          p.courses && p.courses.slug
+            ? "curso.html?c=" + encodeURIComponent(p.courses.slug)
+            : null
+        ));
+      });
+    }
+  }
+
 })();
