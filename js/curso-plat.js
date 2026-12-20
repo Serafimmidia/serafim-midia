@@ -1,260 +1,710 @@
-/* Página dinâmica de um curso: pacotes, compra, inscrição gratuita, aulas e progresso */
+/* Página dinâmica do curso — SERAFIM MÍDIA V10 */
 (function () {
   "use strict";
-  var P = window.Platform, U = P.ui, h = U.h, $ = U.$;
+
+  var P = window.Platform;
+  var U = P.ui;
+  var h = U.h;
+  var $ = U.$;
   var box = $("cursoBox");
-  if (!box) { return; }
-  if (!P.configured()) { U.unavailable(box); return; }
 
-  var slug = (/[?&]c=([a-z0-9-]+)/.exec(location.search) || [])[1];
-  if (!slug) { U.clear(box); box.appendChild(U.notice("err", "Curso não indicado.")); return; }
-  function fail(er) { U.clear(box); box.appendChild(U.notice("err", er.message)); }
+  if (!box) return;
 
-  var course, lessons = [], videos = {}, done = {}, mybuys = [], access = false, enrolled = false, logged = !!P.session();
+  if (!P.configured()) {
+    U.unavailable(box);
+    return;
+  }
 
-  function isFree() { return plans().length === 0; }
+  var slug = (/[?&]c=([^&]+)/.exec(location.search) || [])[1];
+
+  if (!slug) {
+    U.clear(box);
+    box.appendChild(U.notice("err", "Curso não indicado."));
+    return;
+  }
+
+  try {
+    slug = decodeURIComponent(slug);
+  } catch (e) {}
+
+  var course = null;
+  var lessons = [];
+  var videos = {};
+  var done = {};
+  var purchases = [];
+  var access = false;
+  var logged = !!P.session();
+  var profile = null;
+  var timer = null;
+
+  function fail(error) {
+    U.clear(box);
+    box.appendChild(U.notice(
+      "err",
+      error && error.message
+        ? error.message
+        : "Não foi possível carregar o curso."
+    ));
+  }
+
+  function isOwner() {
+    return !!(
+      profile &&
+      (
+        profile.role === "admin" ||
+        course.trainer_id === P.userId()
+      )
+    );
+  }
 
   function load() {
-    P.select("courses", "slug=eq." + slug + "&select=*", function (er, rows) {
-      if (er) { fail(er); return; }
-      if (!rows || !rows.length) { fail({ message: "Este curso não existe ou ainda não está publicado." }); return; }
-      course = rows[0];
-      document.title = "Serafim Mídia | " + course.title;
-      P.select("lessons", "course_id=eq." + course.id + "&select=id,position,module,title&order=position.asc&limit=1000", function (er2, ls) {
-        if (er2) { fail(er2); return; }
-        lessons = ls || [];
-        if (!logged) { access = false; enrolled = false; draw(); return; }
-        P.rpc("has_access", { p_course: course.id }, function (er3, ok) {
-          if (er3) { if (er3.status === 401) { P.signOut(function () { location.reload(); }); return; } fail(er3); return; }
-          access = ok === true;
-          P.select("enrollments", "course_id=eq." + course.id + "&select=course_id&limit=1", function (erE, en) {
-            enrolled = !!(en && en.length);
-            P.select("purchases", "course_id=eq." + course.id + "&select=id,plan,amount,status,created_at,expires_at&order=created_at.desc", function (er4, bs) {
-              mybuys = bs || [];
-              if (!access) { draw(); return; }
-              P.select("lesson_videos", "select=lesson_id,url&limit=1000", function (er5, vs) {
-                videos = {}; var i;
-                for (i = 0; vs && i < vs.length; i++) { videos[vs[i].lesson_id] = vs[i].url; }
-                P.select("progress", "course_id=eq." + course.id + "&select=lesson_id&limit=1000", function (er6, pr) {
-                  done = {};
-                  for (i = 0; pr && i < pr.length; i++) { done[pr[i].lesson_id] = true; }
-                  draw();
-                });
-              });
-            });
+    P.select(
+      "courses",
+      "select=id,slug,title,description,course_type,trainer_id," +
+      "trainer_name,price,validity_days,status" +
+      "&slug=eq." + encodeURIComponent(slug) +
+      "&status=eq.published&limit=1",
+      function (error, rows) {
+        if (error) {
+          fail(error);
+          return;
+        }
+
+        if (!rows || !rows.length) {
+          fail({
+            message: "Este curso não existe ou ainda não está publicado."
           });
-        });
-      });
+          return;
+        }
+
+        course = rows[0];
+        document.title = "SERAFIM MÍDIA | " + course.title;
+
+        loadProfile();
+      }
+    );
+  }
+
+  function loadProfile() {
+    if (!logged) {
+      profile = null;
+      loadAccess();
+      return;
+    }
+
+    P.profile(function (error, data) {
+      if (error) {
+        fail(error);
+        return;
+      }
+
+      profile = data;
+      loadAccess();
     });
   }
 
-  var chosen = null;
+  function loadAccess() {
+    P.rpc(
+      "has_access",
+      { p_course: course.id },
+      function (error, result) {
+        if (error) {
+          fail(error);
+          return;
+        }
 
-  function plans() {
-    var out = [];
-    if (course.kind === "intensivo") {
-      if (course.price_unico) { out.push(["unico", course.price_unico, "Pagas uma vez e tens acesso ao curso intensivo."]); }
-    } else {
-      if (course.price_mensal) { out.push(["mensal", course.price_mensal, "30 dias de acesso. Podes renovar."]); }
-      if (course.price_anual) { out.push(["anual", course.price_anual, "12 meses de acesso. Podes renovar."]); }
-      if (course.price_vitalicio) { out.push(["vitalicio", course.price_vitalicio, "Acesso enquanto o curso e o site existirem."]); }
+        access = result === true;
+        loadLessons();
+      }
+    );
+  }
+
+  function loadLessons() {
+    P.select(
+      "lessons",
+      "select=id,position,module,title,availability" +
+      "&course_id=eq." + course.id +
+      "&order=position.asc&limit=1000",
+      function (error, rows) {
+        if (error) {
+          fail(error);
+          return;
+        }
+
+        lessons = rows || [];
+
+        if (!logged) {
+          draw();
+          return;
+        }
+
+        loadPurchases();
+      }
+    );
+  }
+
+  function loadPurchases() {
+    P.select(
+      "purchases",
+      "select=id,course_id,amount,status,payment_method," +
+      "payment_ref,created_at,expires_at" +
+      "&student_id=eq." + encodeURIComponent(P.userId()) +
+      "&course_id=eq." + course.id +
+      "&order=created_at.desc",
+      function (error, rows) {
+        if (error) {
+          fail(error);
+          return;
+        }
+
+        purchases = rows || [];
+
+        if (!access) {
+          draw();
+          return;
+        }
+
+        loadVideos();
+      }
+    );
+  }
+
+  function loadVideos() {
+    P.select(
+      "lesson_videos",
+      "select=lesson_id,url&limit=1000",
+      function (error, rows) {
+        if (error) {
+          fail(error);
+          return;
+        }
+
+        videos = {};
+
+        (rows || []).forEach(function (video) {
+          videos[video.lesson_id] = video.url;
+        });
+
+        loadProgress();
+      }
+    );
+  }
+
+  function loadProgress() {
+    if (!logged || !lessons.length) {
+      done = {};
+      draw();
+      return;
     }
-    return out;
+
+    P.select(
+      "progress",
+      "select=lesson_id,done_at" +
+      "&student_id=eq." + encodeURIComponent(P.userId()) +
+      "&course_id=eq." + course.id +
+      "&limit=1000",
+      function (error, rows) {
+        if (error) {
+          fail(error);
+          return;
+        }
+
+        done = {};
+
+        (rows || []).forEach(function (item) {
+          if (item.done_at) {
+            done[item.lesson_id] = true;
+          }
+        });
+
+        draw();
+      }
+    );
   }
 
   function pending() {
-    for (var i = 0; i < mybuys.length; i++) { if (mybuys[i].status === "pendente") { return mybuys[i]; } }
+    for (var i = 0; i < purchases.length; i++) {
+      if (purchases[i].status === "pendente") {
+        return purchases[i];
+      }
+    }
+
+    return null;
+  }
+
+  function validPurchase() {
+    var now = Date.now();
+
+    for (var i = 0; i < purchases.length; i++) {
+      var p = purchases[i];
+
+      if (
+        p.status === "confirmado" &&
+        (!p.expires_at || new Date(p.expires_at).getTime() > now)
+      ) {
+        return p;
+      }
+    }
+
     return null;
   }
 
   function draw() {
     U.clear(box);
-    var i, total = lessons.length, nd = 0;
-    box.appendChild(h("div", { "class": "course-head" }, [
-      h("span", { "class": "kicker", text: course.kind === "intensivo" ? "Curso intensivo" : "Curso" }),
-      h("h2", { text: course.title }),
-      course.trainer_name ? h("p", { "class": "muted", text: "Formador: " + course.trainer_name }) : null,
-      course.description ? h("p", { text: course.description }) : null
-    ]));
+
+    var agency = course.course_type === "agency";
+    var owner = isOwner();
+    var total = 0;
+    var completed = 0;
+
+    var head = h("div", { "class": "course-head" });
+
+    head.appendChild(h("span", {
+      "class": "kicker",
+      text: agency ? "Curso gratuito" : "Curso de formador"
+    }));
+
+    head.appendChild(h("h2", {
+      text: course.title
+    }));
+
+    if (course.trainer_name) {
+      head.appendChild(h("p", {
+        "class": "muted",
+        text: "Formador: " + course.trainer_name
+      }));
+    }
+
+    if (course.description) {
+      head.appendChild(h("p", {
+        text: course.description
+      }));
+    }
+
+    box.appendChild(head);
 
     if (access) {
-      for (i = 0; i < lessons.length; i++) { if (done[lessons[i].id]) { nd++; } }
-      var pct = total ? Math.round(nd * 100 / total) : 0;
-      var exp = null;
-      for (i = 0; i < mybuys.length; i++) {
-        if (mybuys[i].status === "confirmado") {
-          if (!mybuys[i].expires_at) { exp = null; break; }
-          if (!exp || new Date(mybuys[i].expires_at) > new Date(exp)) { exp = mybuys[i].expires_at; }
+      lessons.forEach(function (lesson) {
+        if (
+          lesson.availability === "disponivel" &&
+          videos[lesson.id]
+        ) {
+          total++;
+
+          if (done[lesson.id]) {
+            completed++;
+          }
         }
-      }
-      var accLabel = exp ? "Acesso até " + U.date(exp)
-        : mybuys.length ? "Acesso vitalício"
-        : enrolled ? "Inscrição gratuita — aproveita!"
-        : "Tens acesso como formador ou agência.";
-      box.appendChild(h("div", { "class": "progress-box" }, [
-        h("div", { "class": "progress-top" }, [h("b", { text: "O teu progresso" }), h("span", { "class": "progress-text", text: nd + " de " + total + " aulas · " + pct + "%" })]),
-        h("span", { "class": "progress-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, [h("i", { style: "width:" + pct + "%" })]),
-        h("small", { "class": "muted", text: accLabel })
+      });
+
+      var pct = total
+        ? Math.round(completed * 100 / total)
+        : 0;
+
+      var progressBox = h("div", {
+        "class": "progress-box"
+      });
+
+      progressBox.appendChild(h("div", {
+        "class": "progress-top"
+      }, [
+        h("b", { text: "O teu progresso" }),
+        h("span", {
+          "class": "progress-text",
+          text: completed + " de " + total +
+            " aulas concluídas · " + pct + "%"
+        })
       ]));
+
+      progressBox.appendChild(h("span", {
+        "class": "progress-bar",
+        role: "progressbar",
+        "aria-valuemin": "0",
+        "aria-valuemax": "100",
+        "aria-valuenow": String(pct)
+      }, [
+        h("i", { style: "width:" + pct + "%" })
+      ]));
+
+      box.appendChild(progressBox);
     }
 
     box.appendChild(lessonList());
 
     var pend = pending();
-    var showBuy = !hasPermanent() && !isOwner();
+
+    if (access) {
+      var purchase = validPurchase();
+
+      if (purchase && purchase.expires_at) {
+        box.appendChild(U.notice(
+          "info",
+          "O teu acesso é válido até " + U.date(purchase.expires_at) + "."
+        ));
+      } else if (agency) {
+        box.appendChild(U.notice(
+          "info",
+          "Este curso é gratuito e oferecido pela SERAFIM MÍDIA."
+        ));
+      } else if (purchase) {
+        box.appendChild(U.notice(
+          "info",
+          "Tens acesso a este curso sem data de expiração."
+        ));
+      } else if (owner) {
+        box.appendChild(U.notice(
+          "info",
+          "Tens acesso ao curso como responsável ou formador."
+        ));
+      }
+    }
+
     if (pend) {
-      box.appendChild(U.notice("info", "O teu pagamento de " + U.money(pend.amount) + " (" + (U.PLAN[pend.plan] || pend.plan) + ") está em verificação. A equipa confirma assim que receber o valor; normalmente é rápido. Esta página actualiza quando fores aprovado."));
+      box.appendChild(U.notice(
+        "info",
+        "O pagamento de " + U.money(pend.amount) +
+        " está pendente de confirmação pela SERAFIM MÍDIA."
+      ));
       watch();
-    } else if (isFree() && !access) {
-      box.appendChild(enrollPanel());
-    } else if (showBuy) {
+    } else if (!access && !owner && !agency) {
       box.appendChild(buyPanel());
+    } else if (!access && !logged && agency) {
+      box.appendChild(h("section", {
+        "class": "buy-box"
+      }, [
+        h("h3", { text: "Curso gratuito" }),
+        h("p", {
+          "class": "muted",
+          text: "Inicia sessão para aceder às aulas deste curso."
+        }),
+        h("a", {
+          "class": "button primary",
+          href: "entrar.html?next=" +
+            encodeURIComponent("curso.html?c=" + slug),
+          text: "Entrar na minha conta"
+        })
+      ]));
     }
-  }
-
-  function isOwner() { return access && !mybuys.length; }
-  function hasPermanent() {
-    for (var i = 0; i < mybuys.length; i++) {
-      if (mybuys[i].status === "confirmado" && !mybuys[i].expires_at) { return true; }
-    }
-    return false;
-  }
-
-  /* Painel de inscrição gratuita (curso da agência, sem preços) */
-  function enrollPanel() {
-    var sec = h("section", { "class": "buy-box" });
-    sec.appendChild(h("h3", { text: "Curso gratuito" }));
-    sec.appendChild(h("p", { "class": "muted", text: "Este curso é oferecido pela Serafim Mídia, sem custo. Inscreve-te e começa já: o acesso é imediato." }));
-    if (!logged) {
-      sec.appendChild(h("a", { "class": "button primary", href: "entrar.html?next=" + encodeURIComponent("curso.html?c=" + slug), text: "Entrar para te inscreveres" }));
-      return sec;
-    }
-    var err = h("p", { "class": "form-error", hidden: true, role: "alert" });
-    var go = h("button", { "class": "button primary", type: "button", text: "Inscrever-me gratuitamente" });
-    go.addEventListener("click", function () {
-      err.hidden = true; go.disabled = true;
-      P.rpc("enroll_free", { p_course: course.id }, function (er) {
-        go.disabled = false;
-        if (er) { err.textContent = er.message; err.hidden = false; return; }
-        enrolled = true;
-        load();
-      });
-    });
-    sec.appendChild(err);
-    sec.appendChild(go);
-    return sec;
   }
 
   function lessonList() {
-    var wrap = h("section", { "class": "lessons-box" }, [h("h3", { text: "Aulas (" + lessons.length + ")" })]);
-    if (!lessons.length) { wrap.appendChild(h("p", { "class": "muted", text: "As aulas ainda não foram publicadas." })); return wrap; }
-    var last = null, ul = null, i;
-    for (i = 0; i < lessons.length; i++) {
-      var l = lessons[i];
-      if (l.module !== last || !ul) {
-        if (l.module) { wrap.appendChild(h("h4", { "class": "mod-title", text: l.module })); }
-        ul = h("ul", { "class": "plat-lessons" }); wrap.appendChild(ul); last = l.module;
-      }
-      ul.appendChild(lessonRow(l));
+    var wrap = h("section", {
+      "class": "lessons-box"
+    });
+
+    wrap.appendChild(h("h3", {
+      text: "Aulas (" + lessons.length + ")"
+    }));
+
+    if (!lessons.length) {
+      wrap.appendChild(h("p", {
+        "class": "muted",
+        text: "As aulas ainda não foram adicionadas."
+      }));
+      return wrap;
     }
+
+    var lastModule = null;
+    var list = null;
+
+    lessons.forEach(function (lesson) {
+      var module = lesson.module || "";
+
+      if (module !== lastModule || !list) {
+        if (module) {
+          wrap.appendChild(h("h4", {
+            "class": "mod-title",
+            text: module
+          }));
+        }
+
+        list = h("ul", {
+          "class": "plat-lessons"
+        });
+
+        wrap.appendChild(list);
+        lastModule = module;
+      }
+
+      list.appendChild(lessonRow(lesson));
+    });
+
     return wrap;
   }
 
-  function lessonRow(l) {
-    var li = h("li", { "class": "plat-lesson" + (done[l.id] ? " is-done" : "") });
-    li.appendChild(h("span", { "class": "pl-title", text: l.position + ". " + l.title }));
-    var acts = h("span", { "class": "pl-acts" });
-    if (!access) { acts.appendChild(h("span", { "class": "lock", text: "Bloqueada" })); }
-    else {
-      var url = U.safeUrl(videos[l.id]);
-      if (url) { acts.appendChild(h("a", { "class": "button primary small", href: url, target: "_blank", rel: "noopener", text: "Ver aula" })); }
-      else { acts.appendChild(h("span", { "class": "muted", text: "Em breve" })); }
-      var btn = h("button", { "class": "button small ghost", type: "button", text: done[l.id] ? "Concluída ✓" : "Concluir aula" });
-      btn.addEventListener("click", function () {
-        var want = !done[l.id]; btn.disabled = true;
-        P.rpc("set_lesson_done", { p_lesson: l.id, p_done: want }, function (er) {
-          btn.disabled = false;
-          if (er) { alert(er.message); return; }
-          if (want) { done[l.id] = true; } else { delete done[l.id]; }
-          draw();
+  function lessonRow(lesson) {
+    var available = lesson.availability === "disponivel";
+    var url = U.safeUrl(videos[lesson.id]);
+
+    var li = h("li", {
+      "class": "plat-lesson" +
+        (done[lesson.id] ? " is-done" : "")
+    });
+
+    li.appendChild(h("span", {
+      "class": "pl-title",
+      text: (lesson.position || "") +
+        (lesson.position ? ". " : "") +
+        lesson.title
+    }));
+
+    var actions = h("span", {
+      "class": "pl-acts"
+    });
+
+    if (!access) {
+      actions.appendChild(h("span", {
+        "class": "lock",
+        text: "Bloqueada"
+      }));
+    } else if (!available || !url) {
+      actions.appendChild(h("span", {
+        "class": "muted",
+        text: "Em breve"
+      }));
+    } else {
+      actions.appendChild(h("a", {
+        "class": "button primary small",
+        href: url,
+        target: "_blank",
+        rel: "noopener",
+        text: "Ver aula"
+      }));
+
+      if (logged) {
+        var button = h("button", {
+          "class": "button small ghost",
+          type: "button",
+          text: done[lesson.id] ? "Já estudei ✓" : "Já estudei"
         });
-      });
-      acts.appendChild(btn);
+
+        button.addEventListener("click", function () {
+          var wanted = !done[lesson.id];
+          button.disabled = true;
+
+          P.rpc("set_lesson_done", {
+            p_lesson: lesson.id,
+            p_done: wanted
+          }, function (error) {
+            button.disabled = false;
+
+            if (error) {
+              alert(error.message);
+              return;
+            }
+
+            if (wanted) {
+              done[lesson.id] = true;
+            } else {
+              delete done[lesson.id];
+            }
+
+            draw();
+          });
+        });
+
+        actions.appendChild(button);
+      }
     }
-    li.appendChild(acts);
+
+    li.appendChild(actions);
     return li;
   }
 
   function buyPanel() {
-    var opts = plans();
-    var sec = h("section", { "class": "buy-box" });
-    sec.appendChild(h("h3", { text: access ? "Renovar acesso" : "Escolhe o teu pacote" }));
-    if (!opts.length) { sec.appendChild(h("p", { "class": "muted", text: "Este curso é gratuito: usa o botão de inscrição acima." })); return sec; }
-    if (!logged) {
-      for (var j = 0; j < opts.length; j++) {
-        sec.appendChild(h("div", { "class": "pkg" }, [h("strong", { text: U.PLAN[opts[j][0]] }), h("span", { text: U.money(opts[j][1]) }), h("small", { "class": "muted", text: opts[j][2] })]));
-      }
-      sec.appendChild(h("a", { "class": "button primary", href: "entrar.html?next=" + encodeURIComponent("curso.html?c=" + slug), text: "Entrar para comprar" }));
-      return sec;
-    }
-    var list = h("div", { "class": "pkg-list" });
-    var pay = h("div", { "class": "pay-box", hidden: true });
-    chosen = null;
-    var btns = [];
-    opts.forEach(function (o) {
-      var b = h("button", { "class": "pkg", type: "button", "aria-pressed": "false" }, [
-        h("strong", { text: U.PLAN[o[0]] }), h("span", { text: U.money(o[1]) }), h("small", { "class": "muted", text: o[2] })]);
-      b.addEventListener("click", function () {
-        chosen = o; btns.forEach(function (x) { x.className = "pkg"; x.setAttribute("aria-pressed", "false"); });
-        b.className = "pkg on"; b.setAttribute("aria-pressed", "true"); drawPay(pay);
-      });
-      btns.push(b); list.appendChild(b);
+    var section = h("section", {
+      "class": "buy-box"
     });
-    sec.appendChild(list); sec.appendChild(pay);
-    return sec;
-  }
 
-  function drawPay(pay) {
-    U.clear(pay); pay.hidden = false;
-    var metodos = (P.cfg.pagamentos || []).filter(function (m) { return m && m.nome; });
-    var sel = h("select", { id: "payMethod" });
-    metodos.forEach(function (m) { sel.appendChild(h("option", { value: m.nome, text: m.nome })); });
-    var ref = h("input", { id: "payRef", placeholder: "Código da transacção (do SMS)", autocomplete: "off", maxlength: "60" });
-    var err = h("p", { "class": "form-error", hidden: true, role: "alert" });
-    var go = h("button", { "class": "button primary", type: "button", text: "Já paguei: enviar código" });
-    var info = h("p", { "class": "pay-info" });
-    function upd() {
-      var m = null, i;
-      for (i = 0; i < metodos.length; i++) { if (metodos[i].nome === sel.value) { m = metodos[i]; } }
-      info.textContent = m && m.numero
-        ? "1. Paga " + U.money(chosen[1]) + " por " + m.nome + " para o número " + m.numero + " (Serafim Mídia). 2. Copia o código da transacção que recebes por SMS. 3. Cola-o abaixo."
-        : "Combina o pagamento de " + U.money(chosen[1]) + " com a Serafim Mídia pelo WhatsApp e depois escreve aqui o código da transacção.";
+    section.appendChild(h("h3", {
+      text: "Comprar este curso"
+    }));
+
+    section.appendChild(h("p", {
+      "class": "muted",
+      text: "A compra dá acesso apenas a este curso."
+    }));
+
+    var price = Number(course.price || 0);
+
+    section.appendChild(h("strong", {
+      text: U.money(price)
+    }));
+
+    if (course.validity_days) {
+      section.appendChild(h("p", {
+        "class": "muted",
+        text: "Validade: " + course.validity_days + " dias após a confirmação."
+      }));
+    } else {
+      section.appendChild(h("p", {
+        "class": "muted",
+        text: "Acesso sem data de expiração."
+      }));
     }
-    sel.addEventListener("change", upd);
-    if (metodos.length) { pay.appendChild(h("label", { "class": "field" }, [h("span", { text: "Forma de pagamento" }), sel])); upd(); }
-    else { info.textContent = "Combina o pagamento de " + U.money(chosen[1]) + " com a Serafim Mídia pelo WhatsApp e depois escreve aqui o código da transacção."; }
-    pay.appendChild(info);
-    pay.appendChild(h("label", { "class": "field" }, [h("span", { text: "Código da transacção" }), ref]));
-    pay.appendChild(err); pay.appendChild(go);
-    go.addEventListener("click", function () {
-      err.hidden = true; go.disabled = true;
-      P.rpc("create_purchase", { p_course: course.id, p_plan: chosen[0], p_method: metodos.length ? sel.value : "WhatsApp", p_ref: ref.value }, function (er) {
-        go.disabled = false;
-        if (er) { err.textContent = er.message; err.hidden = false; return; }
+
+    if (!logged) {
+      section.appendChild(h("a", {
+        "class": "button primary",
+        href: "entrar.html?next=" +
+          encodeURIComponent("curso.html?c=" + slug),
+        text: "Entrar para comprar"
+      }));
+
+      return section;
+    }
+
+    var config = window.SERAFIM_CONFIG || {};
+    var methods = config.pagamentos || [];
+
+    var method = h("select", {});
+    var usable = [];
+
+    methods.forEach(function (item) {
+      if (!item || !item.nome) return;
+
+      var value = item.nome.toLowerCase().indexOf("mpesa") >= 0
+        ? "mpesa"
+        : item.nome.toLowerCase().indexOf("e-mola") >= 0
+          ? "emola"
+          : "";
+
+      if (!value) return;
+
+      usable.push({
+        value: value,
+        name: item.nome,
+        number: item.numero
+      });
+
+      method.appendChild(h("option", {
+        value: value,
+        text: item.nome
+      }));
+    });
+
+    if (!usable.length) {
+      section.appendChild(U.notice(
+        "err",
+        "Os métodos de pagamento ainda não estão configurados."
+      ));
+      return section;
+    }
+
+    var reference = h("input", {
+      type: "text",
+      placeholder: "Código da transacção recebido por SMS",
+      maxlength: "60",
+      autocomplete: "off"
+    });
+
+    var info = h("p", {
+      "class": "pay-info"
+    });
+
+    var errorBox = h("p", {
+      "class": "form-error",
+      hidden: true,
+      role: "alert"
+    });
+
+    var submit = h("button", {
+      "class": "button primary",
+      type: "button",
+      text: "Enviar comprovativo"
+    });
+
+    function updateInfo() {
+      var selected = null;
+
+      usable.forEach(function (item) {
+        if (item.value === method.value) {
+          selected = item;
+        }
+      });
+
+      if (selected) {
+        info.textContent =
+          "Paga " + U.money(price) + " por " +
+          selected.name + " para " + selected.number +
+          ". Depois introduz o código da transacção recebido por SMS.";
+      }
+    }
+
+    method.addEventListener("change", updateInfo);
+    updateInfo();
+
+    section.appendChild(h("label", {
+      "class": "field"
+    }, [
+      h("span", { text: "Método de pagamento" }),
+      method
+    ]));
+
+    section.appendChild(info);
+
+    section.appendChild(h("label", {
+      "class": "field"
+    }, [
+      h("span", { text: "Referência da transacção" }),
+      reference
+    ]));
+
+    section.appendChild(errorBox);
+    section.appendChild(submit);
+
+    submit.addEventListener("click", function () {
+      errorBox.hidden = true;
+
+      if (reference.value.trim().length < 4) {
+        errorBox.textContent =
+          "Introduz uma referência de pagamento válida.";
+        errorBox.hidden = false;
+        return;
+      }
+
+      submit.disabled = true;
+
+      P.rpc("create_purchase", {
+        p_course: course.id,
+        p_method: method.value,
+        p_ref: reference.value.trim()
+      }, function (error) {
+        submit.disabled = false;
+
+        if (error) {
+          errorBox.textContent = error.message;
+          errorBox.hidden = false;
+          return;
+        }
+
         load();
       });
     });
+
+    return section;
   }
 
-  /* espera pela confirmação da agência (verifica a cada 10 s) */
-  var timer = null;
   function watch() {
-    if (timer) { return; }
+    if (timer || !logged) return;
+
     timer = setInterval(function () {
-      if (document.hidden) { return; }
-      P.select("purchases", "course_id=eq." + course.id + "&status=eq.pendente&select=id", function (er, rows) {
-        if (!er && rows && !rows.length) { clearInterval(timer); timer = null; load(); }
-      });
+      if (document.hidden) return;
+
+      P.select(
+        "purchases",
+        "select=id,status" +
+        "&student_id=eq." + encodeURIComponent(P.userId()) +
+        "&course_id=eq." + course.id +
+        "&status=eq.pendente",
+        function (error, rows) {
+          if (!error && rows && !rows.length) {
+            clearInterval(timer);
+            timer = null;
+            load();
+          }
+        }
+      );
     }, 10000);
   }
 
