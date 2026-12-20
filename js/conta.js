@@ -97,8 +97,6 @@ logoutBtn.addEventListener("click", function () {
 
 
 box.appendChild(logoutBtn);
-
-box.appendChild(logoutBtn);
     
 /* Acesso exclusivo à administração */
  if (String(profile.role || "").trim().toLowerCase() === "admin") {
