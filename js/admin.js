@@ -127,9 +127,10 @@ var panel = null;
     ];
 
     pages.forEach(function (item) {
-      var b = button(item[1], "button ghost small", function () {
-        openView(item[0]);
-      });
+    var b = button(item[1], "button ghost small", function () {
+  alert("Clicaste em: " + item[1]);
+  openView(item[0]);
+});
       tabs.appendChild(b);
     });
 
