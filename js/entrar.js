@@ -33,6 +33,53 @@
   $("tabCriar").addEventListener("click", function () { mode = "criar"; render(); });
   render();
 
+  /* ---------- recuperar palavra-passe ---------- */
+  var forgot = document.createElement("button");
+  forgot.type = "button";
+  forgot.className = "button ghost small";
+  forgot.textContent = "Esqueci-me da palavra-passe";
+
+  var recoveryMsg = document.createElement("p");
+  recoveryMsg.className = "form-error";
+  recoveryMsg.hidden = true;
+
+  form.parentNode.insertBefore(forgot, form.nextSibling);
+  form.parentNode.insertBefore(recoveryMsg, forgot.nextSibling);
+
+  forgot.addEventListener("click", function () {
+    var email = $("authEmail").value.replace(/^\s+|\s+$/g, "").toLowerCase();
+
+    recoveryMsg.hidden = false;
+    recoveryMsg.className = "form-error";
+
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      recoveryMsg.textContent = "Introduz primeiro o teu e-mail no campo de e-mail.";
+      return;
+    }
+
+    forgot.disabled = true;
+    forgot.textContent = "A enviar...";
+    recoveryMsg.textContent = "";
+
+    P.recoverPassword(
+      email,
+      "https://serafimmidia.github.io/serafim-midia/redefinir-senha.html",
+      function (er) {
+        forgot.disabled = false;
+        forgot.textContent = "Esqueci-me da palavra-passe";
+
+        if (er) {
+          recoveryMsg.textContent = er.message;
+          return;
+        }
+
+        recoveryMsg.className = "form-error ok";
+        recoveryMsg.textContent =
+          "Se existir uma conta com esse e-mail, receberás uma mensagem com o link de recuperação. Verifica também o spam.";
+      }
+    );
+  });
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (busy) { return; }
