@@ -1,0 +1,90 @@
+
+<!doctype html>
+<html lang="pt" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#050807">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+<meta name="description" content="Recuperação da palavra-passe da Serafim Mídia.">
+<title>Serafim Mídia | Nova palavra-passe</title>
+
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/style.css">
+
+<script src="js/theme.js"></script>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/redefinir-senha.js" defer></script>
+</head>
+
+<body id="topo">
+<header class="header">
+  <div class="container header-inner">
+    <a class="brand" href="index.html">
+      <img src="assets/logo.jpg" alt="" width="45" height="45">
+      <span>SERAFIM <b>MÍDIA</b></span>
+    </a>
+    <div class="header-actions">
+      <button class="theme-toggle" id="themeToggle" type="button"
+        aria-label="Mudar para modo claro">
+        <span aria-hidden="true">☀</span>
+        <span aria-hidden="true">☾</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="conteudo">
+<section class="section">
+  <div class="container plat-wrap">
+    <div class="section-head">
+      <span class="kicker">Segurança da conta</span>
+      <h2>Define uma nova palavra-passe.</h2>
+      <p>Escolhe uma palavra-passe nova para voltares a aceder à tua conta.</p>
+    </div>
+
+    <div class="auth-card">
+      <form id="resetForm" novalidate>
+        <label class="field">
+          <span>Nova palavra-passe</span>
+          <input id="newPassword" type="password"
+            autocomplete="new-password"
+            minlength="6" required
+            placeholder="Pelo menos 6 caracteres">
+        </label>
+
+        <label class="field">
+          <span>Confirmar palavra-passe</span>
+          <input id="confirmPassword" type="password"
+            autocomplete="new-password"
+            minlength="6" required
+            placeholder="Repete a nova palavra-passe">
+        </label>
+
+        <p id="resetMessage" class="form-error" role="alert" hidden></p>
+
+        <button id="resetButton" class="button primary" type="submit">
+          Guardar nova palavra-passe
+        </button>
+      </form>
+
+      <p class="muted">
+        <a href="entrar.html">Voltar à página de entrada</a>
+      </p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-bottom">
+      <span>© Serafim Mídia. Todos os direitos reservados.</span>
+      <a href="index.html">Página inicial</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
