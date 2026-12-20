@@ -112,7 +112,7 @@ var panel = null;
     box.appendChild(heading);
 
     var tabs = h("div", { "class": "tabs" });
-    var panel = h("div", { "class": "tab-panel" });
+    panel = h("div", { "class": "tab-panel" });
 
     box.appendChild(tabs);
     box.appendChild(panel);
