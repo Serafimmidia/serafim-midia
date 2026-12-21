@@ -1,4 +1,5 @@
-/* Conta do estudante — SERAFIM MÍDIA V10 */
+
+/* Conta do estudante — SERAFIM MÍDIA V11 */
 (function () {
   "use strict";
 
@@ -27,13 +28,16 @@
 
   function card(title, description, link) {
     var c = h("div", { "class": "row-card" });
+
     c.appendChild(h("strong", { text: title }));
+
     if (description) {
       c.appendChild(h("span", {
         "class": "muted",
         text: description
       }));
     }
+
     if (link) {
       c.appendChild(h("a", {
         "class": "button small",
@@ -41,6 +45,7 @@
         text: "Abrir curso"
       }));
     }
+
     return c;
   }
 
@@ -76,52 +81,50 @@
       "class": "muted",
       text: "Os teus dados, cursos, compras e progresso."
     }));
+
     /* Terminar sessão */
-var logoutBtn = h("button", {
-  "class": "button ghost small",
-  type: "button",
-  text: "Terminar sessão"
-});
+    var logoutBtn = h("button", {
+      "class": "button ghost small",
+      type: "button",
+      text: "Terminar sessão"
+    });
 
-logoutBtn.addEventListener("click", function () {
-  if (!confirm("Queres realmente terminar a sessão?")) return;
+    logoutBtn.addEventListener("click", function () {
+      if (!confirm("Queres realmente terminar a sessão?")) return;
 
-  logoutBtn.disabled = true;
-  logoutBtn.textContent = "A terminar sessão...";
+      logoutBtn.disabled = true;
+      logoutBtn.textContent = "A terminar sessão...";
 
-  P.signOut(function () {
-    location.href = "entrar.html";
-  });
-});
+      P.signOut(function () {
+        location.href = "entrar.html";
+      });
+    });
 
+    box.appendChild(logoutBtn);
 
+    /* Acesso exclusivo à administração */
+    if (String(profile.role || "").trim().toLowerCase() === "admin") {
+      var adminBox = h("div", {
+        "class": "row-card"
+      });
 
-box.appendChild(logoutBtn);
-    
-/* Acesso exclusivo à administração */
- if (String(profile.role || "").trim().toLowerCase() === "admin") {
-  var adminBox = h("div", {
-    "class": "row-card"
-  });
+      adminBox.appendChild(h("strong", {
+        text: "Painel de Administração"
+      }));
 
-  adminBox.appendChild(h("strong", {
-    text: "Painel de Administração"
-  }));
+      adminBox.appendChild(h("p", {
+        "class": "muted",
+        text: "Gerir cursos, aulas, formadores e pagamentos."
+      }));
 
-  adminBox.appendChild(h("p", {
-    "class": "muted",
-    text: "Gerir cursos, aulas, formadores e pagamentos."
-  }));
+      adminBox.appendChild(h("a", {
+        "class": "button primary",
+        href: "admin.html",
+        text: "Abrir painel administrativo"
+      }));
 
-  adminBox.appendChild(h("a", {
-    "class": "button primary",
-    href: "admin.html",
-    text: "Abrir painel administrativo"
-  }));
-
-  box.appendChild(adminBox);
-}
-
+      box.appendChild(adminBox);
+    }
 
     /* Dados pessoais */
     section("Os meus dados");
@@ -175,6 +178,7 @@ box.appendChild(logoutBtn);
 
         profileMsg.className = "form-error ok";
         profileMsg.textContent = "Dados actualizados com sucesso.";
+
         profile.nome = nome.value.trim();
         profile.telefone = telefone.value.trim();
       });
@@ -189,7 +193,7 @@ box.appendChild(logoutBtn);
       save
     ]));
 
-    /* Área de cursos */
+    /* Os meus cursos */
     section("Os meus cursos");
 
     var coursesBox = h("div", {
@@ -198,7 +202,7 @@ box.appendChild(logoutBtn);
 
     box.appendChild(coursesBox);
 
-    /* Compras */
+    /* As minhas compras */
     section("As minhas compras");
 
     var purchasesBox = h("div", {
@@ -214,22 +218,24 @@ box.appendChild(logoutBtn);
       return;
     }
 
-    var freeCourses = null;
+    var enrollments = null;
     var purchases = null;
     var progress = null;
     var errors = [];
 
     function finish() {
-      if (freeCourses === null ||
+      if (enrollments === null ||
           purchases === null ||
           progress === null) return;
 
       if (errors.length) {
         U.clear(coursesBox);
         U.clear(purchasesBox);
+
         errors.forEach(function (e) {
           message("err", e);
         });
+
         return;
       }
 
@@ -246,18 +252,20 @@ box.appendChild(logoutBtn);
       ]);
     }
 
+    /* Apenas inscrições gratuitas activas */
     P.select(
-      "courses",
-      "select=id,slug,title,description,course_type,trainer_name" +
-      "&status=eq.published&course_type=eq.agency" +
-      "&order=created_at.desc&limit=200",
+      "course_enrollments",
+      "select=course_id,status,courses(id,slug,title,description,course_type,trainer_name)" +
+      "&student_id=eq." + encodeURIComponent(userId) +
+      "&status=eq.active&order=enrolled_at.desc&limit=200",
       function (e, rows) {
         if (e) errors.push(e.message);
-        freeCourses = rows || [];
+        enrollments = rows || [];
         finish();
       }
     );
 
+    /* Compras individuais de cursos externos */
     P.select(
       "purchases",
       "select=id,course_id,amount,status,payment_method," +
@@ -272,6 +280,7 @@ box.appendChild(logoutBtn);
       }
     );
 
+    /* Progresso individual do estudante */
     P.select(
       "progress",
       "select=course_id,lesson_id,done_at" +
@@ -290,16 +299,22 @@ box.appendChild(logoutBtn);
       var accessible = [];
       var seen = {};
 
-      freeCourses.forEach(function (c) {
-        if (!seen[c.id]) {
-          accessible.push({
-            course: c,
-            status: "Gratuito"
-          });
-          seen[c.id] = true;
-        }
+      /* Cursos gratuitos: só com inscrição activa */
+      enrollments.forEach(function (enrollment) {
+        var c = enrollment.courses;
+
+        if (!c || !c.id || seen[c.id]) return;
+
+        accessible.push({
+          course: c,
+          status: "Inscrição gratuita",
+          free: true
+        });
+
+        seen[c.id] = true;
       });
 
+      /* Cursos externos: só com compra confirmada e válida */
       purchases.forEach(function (p) {
         if (p.status !== "confirmado" || !p.courses) return;
 
@@ -313,8 +328,10 @@ box.appendChild(logoutBtn);
               title: p.courses.title,
               slug: p.courses.slug
             },
-            status: "Compra confirmada"
+            status: "Compra confirmada",
+            free: false
           });
+
           seen[p.course_id] = true;
         }
       });
@@ -322,12 +339,13 @@ box.appendChild(logoutBtn);
       if (!accessible.length) {
         coursesBox.appendChild(h("p", {
           "class": "muted",
-          text: "Ainda não tens cursos disponíveis na tua conta."
+          text: "Ainda não tens cursos disponíveis na tua conta. Visita o catálogo para te inscreveres gratuitamente ou comprares um curso."
         }));
       }
 
       accessible.forEach(function (item) {
         var c = item.course;
+
         var count = progress.filter(function (p) {
           return p.course_id === c.id;
         }).length;
@@ -335,11 +353,46 @@ box.appendChild(logoutBtn);
         var description = item.status +
           " · Aulas concluídas: " + count;
 
-        coursesBox.appendChild(card(
+        var courseCard = card(
           c.title || "Curso",
           description,
           "curso.html?c=" + encodeURIComponent(c.slug || "")
-        ));
+        );
+
+        /* Cancelar inscrição gratuita */
+        if (item.free) {
+          var cancelBtn = h("button", {
+            "class": "button ghost small",
+            type: "button",
+            text: "Cancelar inscrição"
+          });
+
+          cancelBtn.addEventListener("click", function () {
+            if (!confirm(
+              "Queres cancelar a inscrição neste curso? Perderás o acesso às aulas, mas o teu progresso ficará guardado."
+            )) return;
+
+            cancelBtn.disabled = true;
+            cancelBtn.textContent = "A cancelar...";
+
+            P.rpc("cancel_free_enrollment", {
+              p_course: c.id
+            }, function (e) {
+              if (e) {
+                cancelBtn.disabled = false;
+                cancelBtn.textContent = "Cancelar inscrição";
+                coursesBox.appendChild(U.notice("err", e.message));
+                return;
+              }
+
+              location.reload();
+            });
+          });
+
+          courseCard.appendChild(cancelBtn);
+        }
+
+        coursesBox.appendChild(courseCard);
       });
     }
 
@@ -351,6 +404,7 @@ box.appendChild(logoutBtn);
           "class": "muted",
           text: "Ainda não efectuaste compras."
         }));
+
         return;
       }
 
