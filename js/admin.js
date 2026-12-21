@@ -81,22 +81,40 @@ var requests = [];
 var payouts = [];
 var panel = null;
 
-  
-  P.profile(function (er, profile) {
-    if (er) {
-      U.clear(box);
-      error(box, er);
-      return;
-    }
 
-    if (!profile || profile.role !== "admin") {
-      U.clear(box);
-      notice(box, "err", "Acesso reservado à administração.");
-      return;
-    }
+P.profile(function (er, profile) {
+  if (er) {
+    U.clear(box);
+    error(box, er);
+    return;
+  }
 
-    start();
-  });
+  if (!profile || profile.role !== "admin") {
+    U.clear(box);
+    notice(box, "err", "Acesso reservado à administração.");
+    return;
+  }
+
+  U.clear(box);
+  notice(box, "info", "A carregar formadores...");
+
+  query(
+    "profiles",
+    "select=id,role,nome,telefone,created_at" +
+    "&role=eq.formador&order=nome.asc&limit=1000",
+    function (profileError, rows) {
+      if (profileError) {
+        U.clear(box);
+        error(box, profileError);
+        return;
+      }
+
+      profiles = Array.isArray(rows) ? rows : [];
+      start();
+    }
+  );
+});
+
 
   function start() {
     U.clear(box);
