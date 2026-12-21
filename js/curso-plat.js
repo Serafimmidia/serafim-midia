@@ -359,33 +359,21 @@
       }
     }
 
-    if (pend) {
-      box.appendChild(U.notice(
-        "info",
-        "O pagamento de " + U.money(pend.amount) +
-        " está pendente de confirmação pela SERAFIM MÍDIA."
-      ));
-      watch();
-    } else if (!access && !owner && !agency) {
-      box.appendChild(buyPanel());
-    } else if (!access && !logged && agency) {
-      box.appendChild(h("section", {
-        "class": "buy-box"
-      }, [
-        h("h3", { text: "Curso gratuito" }),
-        h("p", {
-          "class": "muted",
-          text: "Inicia sessão para aceder às aulas deste curso."
-        }),
-        h("a", {
-          "class": "button primary",
-          href: "entrar.html?next=" +
-            encodeURIComponent("curso.html?c=" + slug),
-          text: "Entrar na minha conta"
-        })
-      ]));
-    }
-  }
+if (pend) {
+  box.appendChild(U.notice(
+    "info",
+    "O pagamento de " + U.money(pend.amount) +
+    " está pendente de confirmação pela SERAFIM MÍDIA."
+  ));
+  watch();
+
+} else if (!access && !owner && agency) {
+  box.appendChild(freeEnrollPanel());
+
+} else if (!access && !owner && !agency) {
+  box.appendChild(buyPanel());
+}
+
 
   function lessonList() {
     var wrap = h("section", {
