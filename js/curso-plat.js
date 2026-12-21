@@ -374,6 +374,149 @@ if (pend) {
   box.appendChild(buyPanel());
 }
 
+    
+function freeEnrollPanel() {
+  var section = h("section", {
+    "class": "buy-box"
+  });
+
+  section.appendChild(h("h3", {
+    text: "Inscrição gratuita"
+  }));
+
+  if (!logged) {
+    section.appendChild(h("p", {
+      "class": "muted",
+      text: "Inicia sessão para te inscreveres gratuitamente e acederes às aulas."
+    }));
+
+    section.appendChild(h("a", {
+      "class": "button primary",
+      href: "entrar.html?next=" +
+        encodeURIComponent("curso.html?c=" + slug),
+      text: "Entrar na minha conta"
+    }));
+
+    return section;
+  }
+
+  section.appendChild(h("p", {
+    "class": "muted",
+    text: "Inscreve-te gratuitamente para desbloquear as aulas e acompanhar o teu progresso."
+  }));
+
+  var errorBox = h("p", {
+    "class": "form-error",
+    hidden: true
+  });
+
+  var button = h("button", {
+    "class": "button primary",
+    type: "button",
+    text: "Inscrever-me gratuitamente"
+  });
+
+  button.addEventListener("click", function () {
+    if (!confirm("Queres inscrever-te gratuitamente neste curso?")) {
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "A efectuar inscrição...";
+    errorBox.hidden = true;
+
+    P.rpc("enroll_free_course", {
+      p_course: course.id
+    }, function (error) {
+      if (error) {
+        button.disabled = false;
+        button.textContent = "Inscrever-me gratuitamente";
+        errorBox.textContent = error.message;
+        errorBox.hidden = false;
+        return;
+      }
+
+      load();
+    });
+  });
+
+  section.appendChild(errorBox);
+  section.appendChild(button);
+
+  return section;
+}
+
+function freeEnrollPanel() {
+  var section = h("section", {
+    "class": "buy-box"
+  });
+
+  section.appendChild(h("h3", {
+    text: "Inscrição gratuita"
+  }));
+
+  if (!logged) {
+    section.appendChild(h("p", {
+      "class": "muted",
+      text: "Inicia sessão para te inscreveres gratuitamente e acederes às aulas."
+    }));
+
+    section.appendChild(h("a", {
+      "class": "button primary",
+      href: "entrar.html?next=" +
+        encodeURIComponent("curso.html?c=" + slug),
+      text: "Entrar na minha conta"
+    }));
+
+    return section;
+  }
+
+  section.appendChild(h("p", {
+    "class": "muted",
+    text: "Inscreve-te gratuitamente para desbloquear as aulas e acompanhar o teu progresso."
+  }));
+
+  var errorBox = h("p", {
+    "class": "form-error",
+    hidden: true
+  });
+
+  var button = h("button", {
+    "class": "button primary",
+    type: "button",
+    text: "Inscrever-me gratuitamente"
+  });
+
+  button.addEventListener("click", function () {
+    if (!confirm("Queres inscrever-te gratuitamente neste curso?")) {
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "A efectuar inscrição...";
+    errorBox.hidden = true;
+
+    P.rpc("enroll_free_course", {
+      p_course: course.id
+    }, function (error) {
+      if (error) {
+        button.disabled = false;
+        button.textContent = "Inscrever-me gratuitamente";
+        errorBox.textContent = error.message;
+        errorBox.hidden = false;
+        return;
+      }
+
+      load();
+    });
+  });
+
+  section.appendChild(errorBox);
+  section.appendChild(button);
+
+  return section;
+}
+
 
   function lessonList() {
     var wrap = h("section", {
