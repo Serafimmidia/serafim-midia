@@ -353,18 +353,24 @@
     });
   }
 
+ 
   /* CANDIDATURAS */
-
   function showRequests() {
     var area = section("As minhas propostas");
 
     message(area, "A carregar propostas...");
-
     box.appendChild(area);
+
+    if (!profile || !profile.id) {
+      U.clear(area);
+      message(area, "Não foi possível identificar a tua conta.");
+      return;
+    }
 
     var query =
       "select=id,area,title,description,sample_url,contact," +
       "status,admin_note,created_at" +
+      "&user_id=eq." + encodeURIComponent(profile.id) +
       "&order=created_at.desc&limit=100";
 
     P.select("course_requests", query, function (er, rows) {
@@ -448,6 +454,7 @@
       });
     });
   }
+
 
   /* CONFIRMAR PERFIL */
 
