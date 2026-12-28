@@ -102,6 +102,32 @@
 
     box.appendChild(logoutBtn);
 
+    /* Acesso exclusivo ao painel do formador */
+if (
+  String(profile.role || "").trim().toLowerCase() === "formador"
+) {
+  var trainerBox = h("div", {
+    "class": "row-card"
+  });
+
+  trainerBox.appendChild(h("strong", {
+    text: "Painel do Formador"
+  }));
+
+  trainerBox.appendChild(h("p", {
+    "class": "muted",
+    text: "Gere as tuas propostas, acompanha os teus cursos e consulta o número de estudantes."
+  }));
+
+  trainerBox.appendChild(h("a", {
+    "class": "button primary",
+    href: "painel-formador.html",
+    text: "Abrir painel do formador"
+  }));
+
+  box.appendChild(trainerBox);
+}
+
     /* Acesso exclusivo à administração */
     if (String(profile.role || "").trim().toLowerCase() === "admin") {
       var adminBox = h("div", {
